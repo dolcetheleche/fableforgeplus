@@ -2,6 +2,8 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { CheckCircle2, XCircle, Loader2, Smartphone } from "lucide-react";
 import type { WriteProgress } from "@/stores/device";
 import { QRCodeSVG } from "qrcode.react";
+import { useAtomValue } from "jotai";
+import { nfcWriteUrl, openFableUrlAtom } from "@/stores/openfable";
 
 interface WriteProgressDialogProps {
   open: boolean;
@@ -28,8 +30,9 @@ export function WriteProgressDialog({
   const isEncoding = progress.status === "encoding";
   const isWriting = progress.status === "writing";
 
-  // The URI scheme for FableForge NFC Write
-  const nfcUri = nfcPayload ? `https://openfable.d71.dev/nfc-write?payl=${nfcPayload}` : undefined;
+  // Opens OpenFable's "write tag" page on the phone that scans it
+  const openFableUrl = useAtomValue(openFableUrlAtom);
+  const nfcUri = nfcPayload ? nfcWriteUrl(openFableUrl, nfcPayload) : undefined;
 
   return (
     <Dialog.Root open={open} onOpenChange={isDone || isError ? onOpenChange : undefined}>

@@ -1,6 +1,8 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { Smartphone, X } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
+import { useAtomValue } from "jotai";
+import { nfcWriteUrl, openFableUrlAtom } from "@/stores/openfable";
 
 interface NfcQrDialogProps {
   open: boolean;
@@ -9,7 +11,7 @@ interface NfcQrDialogProps {
 }
 
 export function NfcQrDialog({ open, onOpenChange, nfcPayload }: NfcQrDialogProps) {
-  const nfcUri = `https://openfable.d71.dev/nfc-write?payl=${nfcPayload}`;
+  const nfcUri = nfcWriteUrl(useAtomValue(openFableUrlAtom), nfcPayload);
 
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>

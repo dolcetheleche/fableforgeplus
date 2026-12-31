@@ -14,6 +14,7 @@ import { s3Service } from "@/services/s3";
 import { useBufferAnalytics, checkSystemHealth, type SystemInfo } from "@/lib/status";
 import { AddRegistryDialog } from "@/components/AddRegistryDialog";
 import { S3ConfigDialog } from "@/components/S3ConfigDialog";
+import { OpenFableSettings } from "@/components/OpenFableSettings";
 import { getCollections } from "@/lib/store";
 import { invoke } from "@tauri-apps/api/core";
 import { useToast } from "@/components/ToastProvider";
@@ -246,6 +247,8 @@ export function SettingsPage() {
               </div>
             )}
           </section>
+
+          <OpenFableSettings />
 
           {/* Appearance */}
           <section className="card">
