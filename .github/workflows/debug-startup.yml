@@ -6,7 +6,11 @@ permissions:
   contents: read
 jobs:
   run:
-    runs-on: macos-15-intel
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 12
     steps:
       - name: Get the published DMG
