@@ -69,7 +69,7 @@ export function RecoveryDialog({ operations, onResolved }: RecoveryDialogProps) 
                   <div className="recovery-item__type">
                     {op.operation === "write" ? "Write Interrupted" : "Delete Interrupted"}
                   </div>
-                  <div className="recovery-item__slot">Slot {op.slotIndex + 1}</div>
+                  <div className="recovery-item__slot">Slot {op.slotIndex}</div>
                   <div className="recovery-item__time">
                     Started at {new Date(op.startedAt).toLocaleString()}
                   </div>

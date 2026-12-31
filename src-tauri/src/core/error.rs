@@ -10,6 +10,10 @@ pub enum FabaError {
     SlotInconsistent(usize),
     #[error("Slot {0} is already occupied by a different character")]
     SlotOccupied(usize),
+    #[error("The card is write-protected. Check the lock switch on the SD adapter, or eject the card and insert it again.")]
+    WriteProtected,
+    #[error("macOS does not allow FableForge to change this card. Allow it under System Settings > Privacy & Security > Files and Folders.")]
+    AccessDenied,
     #[error("{0}")]
     Custom(String),
     #[error("S3 error: {0}")]
@@ -18,9 +22,23 @@ pub enum FabaError {
     Credential(String),
 }
 
+impl FabaError {
+    /// Error for a failed change on the card, with a hint if the card can't be written at all.
+    pub fn card_io(action: &str, e: &std::io::Error) -> Self {
+        match e.kind() {
+            std::io::ErrorKind::ReadOnlyFilesystem => FabaError::WriteProtected,
+            std::io::ErrorKind::PermissionDenied => FabaError::AccessDenied,
+            _ => FabaError::Custom(format!("{action}: {e}")),
+        }
+    }
+}
+
 impl From<rusqlite::Error> for FabaError {
     fn from(e: rusqlite::Error) -> Self {
-        FabaError::Database(e.to_string())
+        match e.sqlite_error_code() {
+            Some(rusqlite::ErrorCode::ReadOnly) => FabaError::WriteProtected,
+            _ => FabaError::Database(e.to_string()),
+        }
     }
 }
 

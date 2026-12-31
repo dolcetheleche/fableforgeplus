@@ -38,6 +38,12 @@ jobs:
           mkdir -p /Volumes/FABATEST/PLAYER /Volumes/FABATEST/UI
           mount | grep FABATEST
 
+      - name: Test writing and deleting on the card
+        run: |
+          mkdir /Volumes/FABATEST/tmp
+          cd src-tauri && TMPDIR=/Volumes/FABATEST/tmp cargo test --lib -- device:: db:: faba::
+          rm -r /Volumes/FABATEST/tmp
+
       - name: Start the app
         run: |
           cat > windows.swift <<'SWIFT'

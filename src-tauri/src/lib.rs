@@ -137,7 +137,10 @@ fn check_device(maybe_faba: State<FabaState>) -> DeviceStatusDto {
 }
 
 #[tauri::command]
-fn get_device_slots(maybe_faba: State<FabaState>) -> Result<Vec<SlotDto>, FabaError> {
+fn get_device_slots(
+    maybe_faba: State<FabaState>,
+    db_state: State<DeviceDbState>,
+) -> Result<Vec<SlotDto>, FabaError> {
     let guard = maybe_faba.lock().map_err(|_| FabaError::Communication)?;
     let Some(ref faba) = *guard else {
         return Err(FabaError::NotDetected)
@@ -145,8 +148,9 @@ fn get_device_slots(maybe_faba: State<FabaState>) -> Result<Vec<SlotDto>, FabaEr
     
     // We also need to cross-ref with the DB to get names and nfc payloads
     let mut characters: std::collections::HashMap<usize, (String, Option<String>)> = std::collections::HashMap::new();
-    if let Ok(conn) = crate::db::device_db::open_device_db(&faba.mountpoint_path()) {
-        if let Ok(all_chars) = crate::db::device_db::get_all_characters(&conn) {
+    let conn_guard = db_state.lock().map_err(|_| FabaError::Communication)?;
+    if let Some(ref conn) = *conn_guard {
+        if let Ok(all_chars) = crate::db::device_db::get_all_characters(conn) {
             for c in all_chars {
                 characters.insert(c.slot_index, (c.character_name, c.nfc_payload));
             }
@@ -163,7 +167,10 @@ fn get_device_slots(maybe_faba: State<FabaState>) -> Result<Vec<SlotDto>, FabaEr
                 nfc = payload.clone();
             }
             let mut dto = SlotDto::from(s);
-            dto.nfc_payload = nfc;
+            // The code follows from the slot, so it's known even without a DB entry
+            dto.nfc_payload = nfc.or_else(|| {
+                (dto.track_count > 0).then(|| crate::device::layout::nfc_payload(dto.index))
+            });
             dto
         })
         .collect();
@@ -172,6 +179,16 @@ fn get_device_slots(maybe_faba: State<FabaState>) -> Result<Vec<SlotDto>, FabaEr
 
 }
 
+
+/// Open the card's database if that failed when the card was inserted, and
+/// report the actual reason if it still can't be opened.
+fn ensure_device_db(db_state: &DeviceDbState, mountpoint: &std::path::Path) -> Result<(), FabaError> {
+    let mut guard = db_state.lock().map_err(|_| FabaError::Communication)?;
+    if guard.is_none() {
+        *guard = Some(device_db::open_device_db(mountpoint)?);
+    }
+    Ok(())
+}
 
 // --- New Two-Phase Commit Write Command ---
 
@@ -197,6 +214,8 @@ async fn write_character_to_slot(
         };
         faba.mountpoint_path()
     };
+
+    ensure_device_db(&db_state, &mountpoint)?;
 
     // Download preview image before touching DB (this is async)
     let preview_blob = if let Some(ref url) = preview_image_url {
@@ -279,6 +298,7 @@ fn check_slot_status(
         faba.mountpoint_path()
     };
 
+    ensure_device_db(&db_state, &mountpoint)?;
     let conn_guard = db_state.lock().map_err(|_| FabaError::Communication)?;
     let Some(ref conn) = *conn_guard else {
         return Err(FabaError::NotDetected);
@@ -324,11 +344,7 @@ fn delete_device_character(
     };
 
     let conn_guard = db_state.lock().map_err(|_| FabaError::Communication)?;
-    let Some(ref conn) = *conn_guard else {
-        return Err(FabaError::NotDetected);
-    };
-
-    writer::delete_character_from_slot(conn, &mountpoint, slot_index)
+    writer::delete_character_from_slot(conn_guard.as_ref(), &mountpoint, slot_index)
 }
 
 // --- Device DB Commands ---

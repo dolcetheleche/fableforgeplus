@@ -139,9 +139,7 @@ pub fn open_device_db(mountpoint: &Path) -> SqliteResult<Connection> {
     let db_path = mountpoint.join(DB_FILENAME);
     let conn = Connection::open(&db_path)?;
 
-    // Enable WAL mode for better concurrent access
-    conn.pragma_update(None, "journal_mode", "wal")?;
-
+    use_single_file(&conn)?;
     init_schema(&conn)?;
 
     Ok(conn)
@@ -149,8 +147,17 @@ pub fn open_device_db(mountpoint: &Path) -> SqliteResult<Connection> {
 
 /// Initialize schema on an already-open connection (for testing with in-memory DBs).
 pub fn open_device_db_conn(conn: &Connection) -> SqliteResult<()> {
-    conn.pragma_update(None, "journal_mode", "wal")?;
+    use_single_file(conn)?;
     init_schema(conn)
+}
+
+/// Keep every committed change in `.fableforge.db` itself.
+///
+/// In WAL mode changes wait in a separate `-wal` file until the database is
+/// closed. Cards get pulled out without that happening, and the entries were lost.
+/// This also converts databases written by earlier versions.
+fn use_single_file(conn: &Connection) -> SqliteResult<()> {
+    conn.pragma_update(None, "journal_mode", "delete")
 }
 
 fn init_schema(conn: &Connection) -> SqliteResult<()> {
@@ -496,6 +503,27 @@ mod tests {
             device_address: Some(42),
             content_hash: Some("abc123".into()),
         }
+    }
+
+    #[test]
+    fn entries_survive_pulling_the_card_out() {
+        let card = tempfile::tempdir().unwrap();
+        let pulled = tempfile::tempdir().unwrap();
+
+        // Start from a database written by an earlier version (WAL mode)
+        let old = Connection::open(card.path().join(DB_FILENAME)).unwrap();
+        old.pragma_update(None, "journal_mode", "wal").unwrap();
+        create_schema_v1(&old).unwrap();
+        drop(old);
+
+        let conn = open_device_db(card.path()).unwrap();
+        insert_character(&conn, &test_insert_params()).unwrap();
+
+        // Only the main file is there, and the connection was never closed
+        std::fs::copy(card.path().join(DB_FILENAME), pulled.path().join(DB_FILENAME)).unwrap();
+        let reopened = open_device_db(pulled.path()).unwrap();
+        assert_eq!(get_all_characters(&reopened).unwrap().len(), 1);
+        drop(conn);
     }
 
     #[test]

@@ -5,6 +5,7 @@ import { Smartphone, Trash2, HardDrive, RefreshCw, QrCode } from "lucide-react";
 import { deviceStatusAtom, deviceSlotsAtom } from "@/stores/device";
 import { deviceService } from "@/services/device";
 import { useToast } from "@/components/ToastProvider";
+import { confirmRemoval } from "@/lib/confirmRemoval";
 import { NfcQrDialog } from "@/components/NfcQrDialog";
 
 export function DeviceInventoryPage() {
@@ -36,7 +37,7 @@ export function DeviceInventoryPage() {
   }, [device.connected, slots.length]);
 
   const handleDelete = async (slotIndex: number, characterName: string) => {
-    if (!confirm(`Are you sure you want to remove "${characterName}" from slot ${slotIndex + 1}?`)) {
+    if (!(await confirmRemoval(characterName, slotIndex))) {
       return;
     }
 
@@ -46,7 +47,7 @@ export function DeviceInventoryPage() {
       loadSlots(); // Refresh
     } catch (error) {
       console.error("Delete failed:", error);
-      toast("Failed to remove character", "error");
+      toast(`Could not remove "${characterName}": ${error}`, "error");
     }
   };
 
@@ -126,7 +127,7 @@ export function DeviceInventoryPage() {
                   )}
                   <button
                     className="btn btn--ghost btn--icon btn--sm btn--danger-hover"
-                    onClick={() => handleDelete(slot.index, slot.characterName || "Unknown")}
+                    onClick={() => handleDelete(slot.index, slot.characterName || "Unknown Character")}
                     title="Remove from device"
                   >
                     <Trash2 size={16} />

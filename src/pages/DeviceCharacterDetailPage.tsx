@@ -15,6 +15,7 @@ import { deviceStatusAtom } from "@/stores/device";
 import { deviceService, type DeviceCharacterDto } from "@/services/device";
 import { useAudioPlayer } from "@/hooks/useAudioPlayer";
 import { useToast } from "@/components/ToastProvider";
+import { confirmRemoval } from "@/lib/confirmRemoval";
 import { Track } from "@/lib/schemas";
 import { NfcQrDialog } from "@/components/NfcQrDialog";
 
@@ -83,7 +84,7 @@ export function DeviceCharacterDetailPage() {
 
   const handleDelete = async () => {
     if (!character) return;
-    if (!confirm(`Are you sure you want to remove "${character.characterName}" from slot ${character.slotIndex}?`)) {
+    if (!(await confirmRemoval(character.characterName, character.slotIndex))) {
       return;
     }
 
@@ -93,7 +94,7 @@ export function DeviceCharacterDetailPage() {
       navigate("/device");
     } catch (error) {
       console.error("Delete failed:", error);
-      toast("Failed to remove character", "error");
+      toast(`Could not remove "${character.characterName}": ${error}`, "error");
     }
   };
 

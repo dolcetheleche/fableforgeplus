@@ -105,8 +105,10 @@ impl FabaBox {
             .into_iter()
             .map(|index| {
                 let dir = self.build_collection_dir(index);
-                let exists = dir.is_dir();
-                let track_count = if exists { self.count_tracks(index) } else { 0 };
+                let has_dir = dir.is_dir();
+                let track_count = if has_dir { self.count_tracks(index) } else { 0 };
+                // Classic boxes have placeholder folders; an empty FABA+ folder is a free slot.
+                let exists = has_dir && (self.kind == DeviceKind::Classic || track_count > 0);
                 FabaSlot {
                     index,
                     name: None,
@@ -239,6 +241,18 @@ mod test {
         // Formats a FABA card or box can have
         assert!(!is_network_fs("msdos"));
         assert!(!is_network_fs("exfat"));
+    }
+
+    #[test]
+    fn test_empty_plus_folder_is_a_free_slot() {
+        let card = tempfile::tempdir().unwrap();
+        fs::create_dir_all(card.path().join("PLAYER/K5001")).unwrap();
+        fs::create_dir_all(card.path().join("PLAYER/K5002")).unwrap();
+        fs::write(card.path().join("PLAYER/K5002/00.faba"), "x").unwrap();
+        let faba = FabaBox { mountpoint: card.path().into(), kind: DeviceKind::Plus };
+        let slots = faba.list_all_slots();
+        assert!(!slots[0].exists);
+        assert!(slots[1].exists);
     }
 
     #[test]

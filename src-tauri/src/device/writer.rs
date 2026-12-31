@@ -58,9 +58,8 @@ pub async fn write_character(
 
     let kind = DeviceKind::of(mountpoint);
     let slot_dir = kind.slot_dir(mountpoint, slot);
-    fs::create_dir_all(&slot_dir).map_err(|e| {
-        FabaError::Custom(format!("Failed to create slot directory: {}", e))
-    })?;
+    fs::create_dir_all(&slot_dir)
+        .map_err(|e| FabaError::card_io("Failed to create slot directory", &e))?;
 
     // --- Phase 1: Pre-write (DB insert with status "writing") ---
     let op_id = {
@@ -280,30 +279,36 @@ pub async fn write_character(
 
 /// Delete a character from a device slot.
 /// Uses two-phase commit: mark as deleting → remove files → remove from DB.
+///
+/// Works without a database too: the files on the card are what counts, and a
+/// figure must stay removable when its entry or the whole database is missing.
 pub fn delete_character_from_slot(
-    conn: &Connection,
+    conn: Option<&Connection>,
     mountpoint: &Path,
     slot_index: usize,
 ) -> Result<(), FabaError> {
     // Mark as deleting in DB
-    let _ = device_db::update_character_status(conn, slot_index, &CharacterStatus::Deleting);
+    if let Some(conn) = conn {
+        let _ = device_db::update_character_status(conn, slot_index, &CharacterStatus::Deleting);
+    }
 
     // Remove files
     let kind = DeviceKind::of(mountpoint);
     let slot_dir = kind.slot_dir(mountpoint, slot_index);
     if slot_dir.is_dir() {
-        clear_track_files(&slot_dir, kind).map_err(|e| {
-            FabaError::Custom(format!("Failed to clear slot files: {}", e))
-        })?;
+        clear_track_files(&slot_dir, kind)
+            .map_err(|e| FabaError::card_io("Failed to remove the files", &e))?;
+
+        // Classic boxes keep their slot folders. On FABA+ an empty one is just a leftover.
+        if kind == DeviceKind::Plus {
+            let _ = fs::remove_dir(&slot_dir);
+        }
     }
 
-    // Also clean any partial files
-    let _ = integrity::cleanup_partial_files(mountpoint, slot_index);
-
     // Remove from DB
-    device_db::delete_character(conn, slot_index).map_err(|e| {
-        FabaError::Database(format!("Failed to delete character from DB: {}", e))
-    })?;
+    if let Some(conn) = conn {
+        device_db::delete_character(conn, slot_index)?;
+    }
 
     Ok(())
 }
@@ -329,7 +334,11 @@ fn clear_track_files(dir: &Path, kind: DeviceKind) -> std::io::Result<()> {
         let name = entry.file_name();
         let name = name.to_string_lossy();
         if kind.is_managed_file(&name) {
-            fs::remove_file(entry.path())?;
+            match fs::remove_file(entry.path()) {
+                // macOS removes "._name" companions together with "name"
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                result => result?,
+            }
         }
     }
     Ok(())
@@ -346,4 +355,92 @@ fn tracks_to_json(paths: &[PathBuf]) -> String {
         })
         .collect();
     serde_json::to_string(&track_names).unwrap_or_else(|_| "[]".to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::{tempdir, TempDir};
+
+    fn plus_card() -> (TempDir, PathBuf) {
+        let card = tempdir().unwrap();
+        fs::create_dir(card.path().join("UI")).unwrap();
+        let slot = card.path().join("PLAYER/K5001");
+        fs::create_dir_all(&slot).unwrap();
+        for name in ["00.faba", "01.faba", "info", "02.faba.partial"] {
+            fs::write(slot.join(name), "x").unwrap();
+        }
+        let official = card.path().join("PLAYER/K0126");
+        fs::create_dir(&official).unwrap();
+        fs::write(official.join("00.faba"), "x").unwrap();
+        (card, slot)
+    }
+
+    fn insert(conn: &Connection, slot_index: usize) {
+        device_db::insert_character(
+            conn,
+            &InsertCharacterParams {
+                slot_index,
+                status: CharacterStatus::Ready,
+                character_id: "c1".into(),
+                character_name: "Test".into(),
+                description: None,
+                preview_image_blob: None,
+                preview_image_url: None,
+                registry_url: None,
+                registry_name: None,
+                track_count: 2,
+                tracks_json: None,
+                nfc_payload: None,
+                device_address: Some(slot_index),
+                content_hash: None,
+            },
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn deletes_figure_and_entry() {
+        let (card, slot) = plus_card();
+        let conn = device_db::open_device_db(card.path()).unwrap();
+        insert(&conn, 1);
+
+        delete_character_from_slot(Some(&conn), card.path(), 1).unwrap();
+
+        assert!(!slot.exists());
+        assert!(device_db::get_character_by_slot(&conn, 1).unwrap().is_none());
+        assert!(card.path().join("PLAYER/K0126/00.faba").exists(), "official figures stay");
+    }
+
+    #[test]
+    fn deletes_figure_without_entry() {
+        let (card, slot) = plus_card();
+        let conn = device_db::open_device_db(card.path()).unwrap();
+        delete_character_from_slot(Some(&conn), card.path(), 1).unwrap();
+        assert!(!slot.exists());
+    }
+
+    #[test]
+    fn deletes_figure_without_database() {
+        let (card, slot) = plus_card();
+        delete_character_from_slot(None, card.path(), 1).unwrap();
+        assert!(!slot.exists());
+    }
+
+    #[test]
+    fn keeps_unknown_files() {
+        let (card, slot) = plus_card();
+        fs::write(slot.join("notes.txt"), "mine").unwrap();
+        delete_character_from_slot(None, card.path(), 1).unwrap();
+        assert!(slot.join("notes.txt").exists());
+        assert!(!slot.join("00.faba").exists());
+    }
+
+    #[test]
+    fn explains_a_write_protected_card() {
+        let e = std::io::Error::from(std::io::ErrorKind::ReadOnlyFilesystem);
+        assert!(matches!(FabaError::card_io("x", &e), FabaError::WriteProtected));
+        let e = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
+        assert!(matches!(FabaError::card_io("x", &e), FabaError::AccessDenied));
+    }
 }

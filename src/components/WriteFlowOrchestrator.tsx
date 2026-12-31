@@ -5,6 +5,7 @@ import { deviceSlotsAtom, writeProgressAtom } from "@/stores/device";
 import { SlotSelectionDialog } from "./SlotSelectionDialog";
 import { WriteProgressDialog } from "./WriteProgressDialog";
 import { OverwriteConfirmDialog } from "./OverwriteConfirmDialog";
+import { useToast } from "@/components/ToastProvider";
 
 interface CharacterData {
   id: string;
@@ -37,6 +38,7 @@ export function WriteFlowOrchestrator({
   character,
 }: WriteFlowOrchestratorProps) {
   const [step, setStep] = useState<FlowStep>("idle");
+  const { show: toast } = useToast();
   const [selectedSlot, setSelectedSlot] = useState<number | null>(null);
   const [slots] = useAtom(deviceSlotsAtom);
   const setSlots = useSetAtom(deviceSlotsAtom);
@@ -140,6 +142,7 @@ export function WriteFlowOrchestrator({
       // but writeCharacterToSlot returns when done.
     } catch (error) {
       console.error("Write error:", error);
+      toast(`Could not write "${character.name}": ${error}`, "error");
       setProgress((prev) => ({ ...prev, status: "error" }));
     }
   };
