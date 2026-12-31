@@ -1,9 +1,10 @@
 import { useState, useRef, useCallback } from "react";
-import { Plus, Trash2, GripVertical, Music, Play, Square, Loader2 } from "lucide-react";
+import { ArrowDownAZ, Plus, Trash2, GripVertical, Music, Play, Square, Loader2 } from "lucide-react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { invoke } from "@tauri-apps/api/core";
 import { useAudioPlayer } from "@/hooks/useAudioPlayer";
 import type { Track } from "@/lib/schemas";
+import { addInOrder, isSorted, sortTracks } from "@/lib/trackOrder";
 
 interface TrackListEditorProps {
   tracks: Track[];
@@ -52,7 +53,7 @@ export function TrackListEditor({
       }
     }
 
-    onChange([...tracks, ...newTracks]);
+    onChange(addInOrder(tracks, newTracks));
   }, [tracks, collectionId, onChange]);
 
   const removeTrack = (index: number) => {
@@ -98,14 +99,27 @@ export function TrackListEditor({
           <Music size={14} />
           Tracks ({tracks.length})
         </span>
-        <button
-          type="button"
-          className="btn btn--ghost btn--sm"
-          onClick={addTracks}
-        >
-          <Plus size={14} />
-          Add Files
-        </button>
+        <div style={{ display: "flex", gap: "var(--space-1)" }}>
+          {!isSorted(tracks) && (
+            <button
+              type="button"
+              className="btn btn--ghost btn--sm"
+              onClick={() => onChange(sortTracks(tracks))}
+              title="Sort the tracks from 0 to 9, then A to Z"
+            >
+              <ArrowDownAZ size={14} />
+              Sort
+            </button>
+          )}
+          <button
+            type="button"
+            className="btn btn--ghost btn--sm"
+            onClick={addTracks}
+          >
+            <Plus size={14} />
+            Add Files
+          </button>
+        </div>
       </div>
 
       {tracks.length === 0 ? (
