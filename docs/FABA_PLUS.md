@@ -46,6 +46,9 @@ NTAG213 tag with the text record `02190530XXXX00`.
 - **Your own OpenFable:** the QR codes open `openfable.d71.dev` unless you enter
   another address under **Settings > OpenFable**. It must be an `https` address,
   because phones only write tags from secure pages.
+- **Official figures:** the **Device** tab also lists other figures on the card,
+  such as official ones. Their names come from your registries, matched by
+  figure ID. They are only shown, never changed or removed.
 - **Use MP3 files.** On the FABA+, tracks are copied as they are, with their
   ID3 tags removed. There is no re-encoding. The original card inspected
   used 96 kbps / 44.1 kHz MP3. Other bitrates have not been tested systematically.

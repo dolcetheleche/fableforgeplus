@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import type { DeviceKind, DeviceStatus, SlotInfo, WriteProgress } from "@/stores/device";
+import type { DeviceFigure, DeviceKind, DeviceStatus, SlotInfo, WriteProgress } from "@/stores/device";
 
 export interface SlotDto {
   index: number;
@@ -107,6 +107,10 @@ export const deviceService = {
 
   async getSlots(): Promise<SlotInfo[]> {
     return invoke<SlotInfo[]>("get_device_slots");
+  },
+
+  async getFigures(): Promise<DeviceFigure[]> {
+    return invoke<DeviceFigure[]>("get_device_figures");
   },
 
   async writeCharacterToSlot(params: {

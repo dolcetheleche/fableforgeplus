@@ -1859,6 +1859,24 @@ textarea.dialog-input {
   gap: var(--space-4);
 }
 
+.inventory-sections {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+
+.inventory-section__title {
+  font-size: var(--text-lg);
+  font-weight: var(--font-weight-semibold);
+  margin-bottom: var(--space-3);
+}
+
+.inventory-section__hint {
+  font-size: var(--text-sm);
+  color: var(--color-text-secondary);
+  margin-bottom: var(--space-4);
+}
+
 .inventory-item {
   display: flex;
   align-items: center;

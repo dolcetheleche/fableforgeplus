@@ -18,6 +18,13 @@ export interface SlotInfo {
   nfcPayload?: string;
 }
 
+/** A figure on the device that FableForge didn't write, such as an official one. */
+export interface DeviceFigure {
+  figureId: string;
+  nfcPayload: string;
+  trackCount: number;
+}
+
 export interface WriteProgress {
   current: number;
   total: number;

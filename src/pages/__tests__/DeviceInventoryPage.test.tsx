@@ -6,19 +6,22 @@ import { confirm } from "@tauri-apps/plugin-dialog";
 import { DeviceInventoryPage } from "@/pages/DeviceInventoryPage";
 import { ToastProvider } from "@/components/ToastProvider";
 import { deviceService } from "@/services/device";
+import { getStoredCharacters } from "@/lib/store";
+import type { Character } from "@/lib/schemas";
 import { deviceSlotsAtom, deviceStatusAtom } from "@/stores/device";
 
 vi.mock("@tauri-apps/plugin-dialog", () => ({ confirm: vi.fn() }));
 vi.mock("@/services/device", () => ({
-  deviceService: { getSlots: vi.fn(), deleteDeviceCharacter: vi.fn() },
+  deviceService: { getSlots: vi.fn(), getFigures: vi.fn(), deleteDeviceCharacter: vi.fn() },
 }));
+vi.mock("@/lib/store", () => ({ getStoredCharacters: vi.fn() }));
 
 const slot = { index: 1, name: "Pippi", characterName: "Pippi", trackCount: 14, exists: true };
 
-function openPageAndClickRemove() {
+function openPage(slots = [slot]) {
   const store = createStore();
   store.set(deviceStatusAtom, { connected: true, kind: "plus" });
-  store.set(deviceSlotsAtom, [slot]);
+  store.set(deviceSlotsAtom, slots);
   render(
     <Provider store={store}>
       <MemoryRouter>
@@ -28,14 +31,61 @@ function openPageAndClickRemove() {
       </MemoryRouter>
     </Provider>
   );
+}
+
+function openPageAndClickRemove() {
+  openPage();
   fireEvent.click(screen.getByTitle("Remove from device"));
 }
 
-describe("removing a character", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    vi.mocked(deviceService.getSlots).mockResolvedValue([]);
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.mocked(deviceService.getSlots).mockResolvedValue([]);
+  vi.mocked(deviceService.getFigures).mockResolvedValue([]);
+  vi.mocked(getStoredCharacters).mockResolvedValue([]);
+});
+
+describe("official figures", () => {
+  const figure = (figureId: string, trackCount: number) => ({
+    figureId,
+    trackCount,
+    nfcPayload: `02190530${figureId}00`,
   });
+  const named = (name: string, figureId: string) =>
+    ({ id: name, name, nfc_payload: `02190530${figureId}00` }) as Character;
+
+  it("shows them with their registry names, without a remove button", async () => {
+    vi.mocked(deviceService.getFigures).mockResolvedValue([figure("0126", 9), figure("0190", 3)]);
+    vi.mocked(getStoredCharacters).mockResolvedValue([
+      named("Pimpa", "0126"),
+      named("FABA·ME white", "0190"),
+    ]);
+    openPage([]);
+    expect(await screen.findByText("Pimpa")).toBeInTheDocument();
+    expect(screen.getByText("FABA·ME white")).toBeInTheDocument();
+    expect(screen.getByText("Figure 0126")).toBeInTheDocument();
+    expect(screen.queryByTitle("Remove from device")).toBeNull();
+    expect(screen.queryByText("Your device is empty")).toBeNull();
+  });
+
+  it("shows figures the registries don't know", async () => {
+    vi.mocked(deviceService.getFigures).mockResolvedValue([figure("0999", 2)]);
+    openPage([]);
+    expect(await screen.findByText("Unknown Figure")).toBeInTheDocument();
+    expect(screen.getByText(/not in your registries/)).toBeInTheDocument();
+  });
+
+  it("lists both names when an ID is used twice", async () => {
+    vi.mocked(deviceService.getFigures).mockResolvedValue([figure("0191", 1)]);
+    vi.mocked(getStoredCharacters).mockResolvedValue([
+      named("A", "0191"), named("B", "0191"), named("A", "0191"),
+    ]);
+    openPage([]);
+    expect(await screen.findByText("A / B")).toBeInTheDocument();
+  });
+});
+
+describe("removing a character", () => {
 
   it("waits for the answer, then does nothing on Cancel", async () => {
     let answer!: (ok: boolean) => void;

@@ -180,6 +180,16 @@ fn get_device_slots(
 }
 
 
+/// Figures on the device that FableForge didn't write, such as official ones.
+#[tauri::command]
+fn get_device_figures(maybe_faba: State<FabaState>) -> Result<Vec<crate::device::layout::Figure>, FabaError> {
+    let guard = maybe_faba.lock().map_err(|_| FabaError::Communication)?;
+    let faba = guard.as_ref().ok_or(FabaError::NotDetected)?;
+    faba.kind()
+        .other_figures(&faba.mountpoint_path())
+        .map_err(|e| FabaError::card_io("Failed to read the figures", &e))
+}
+
 /// Open the card's database if that failed when the card was inserted, and
 /// report the actual reason if it still can't be opened.
 fn ensure_device_db(db_state: &DeviceDbState, mountpoint: &std::path::Path) -> Result<(), FabaError> {
@@ -943,6 +953,7 @@ pub fn run() {
             copy_audio_file,
             check_device,
             get_device_slots,
+            get_device_figures,
             write_character_to_slot,
             check_slot_status,
             check_character_on_device,

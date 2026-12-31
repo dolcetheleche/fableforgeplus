@@ -1,16 +1,21 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAtom } from "jotai";
 import { Smartphone, Trash2, HardDrive, RefreshCw, QrCode } from "lucide-react";
-import { deviceStatusAtom, deviceSlotsAtom } from "@/stores/device";
+import { deviceStatusAtom, deviceSlotsAtom, type DeviceFigure } from "@/stores/device";
 import { deviceService } from "@/services/device";
 import { useToast } from "@/components/ToastProvider";
 import { confirmRemoval } from "@/lib/confirmRemoval";
 import { NfcQrDialog } from "@/components/NfcQrDialog";
+import { DeviceFigures } from "@/components/DeviceFigures";
+import { getStoredCharacters } from "@/lib/store";
+import type { Character } from "@/lib/schemas";
 
 export function DeviceInventoryPage() {
   const [device] = useAtom(deviceStatusAtom);
   const [slots, setSlots] = useAtom(deviceSlotsAtom);
+  const [figures, setFigures] = useState<DeviceFigure[]>([]);
+  const [registryCharacters, setRegistryCharacters] = useState<Character[]>([]);
   const [loading, setLoading] = useState(false);
   const [selectedNfcPayload, setSelectedNfcPayload] = useState<string | null>(null);
   const { show: toast } = useToast();
@@ -36,6 +41,32 @@ export function DeviceInventoryPage() {
     }
   }, [device.connected, slots.length]);
 
+  const loadFigures = useCallback(async () => {
+    if (!device.connected) {
+      setFigures([]);
+      return;
+    }
+    try {
+      const [found, characters] = await Promise.all([
+        deviceService.getFigures(),
+        getStoredCharacters(),
+      ]);
+      setFigures(found);
+      setRegistryCharacters(characters);
+    } catch (error) {
+      console.error("Failed to load the figures on the device:", error);
+    }
+  }, [device.connected]);
+
+  useEffect(() => {
+    loadFigures();
+  }, [loadFigures]);
+
+  const handleRefresh = () => {
+    loadSlots();
+    loadFigures();
+  };
+
   const handleDelete = async (slotIndex: number, characterName: string) => {
     if (!(await confirmRemoval(characterName, slotIndex))) {
       return;
@@ -60,7 +91,7 @@ export function DeviceInventoryPage() {
         <div className="main-content__header-actions">
           <button 
             className="btn btn--secondary btn--sm" 
-            onClick={loadSlots}
+            onClick={handleRefresh}
             disabled={!device.connected || loading}
           >
             <RefreshCw size={14} className={loading ? "spin" : ""} />
@@ -86,7 +117,7 @@ export function DeviceInventoryPage() {
               <div key={i} className="skeleton" style={{ height: "120px" }} />
             ))}
           </div>
-        ) : occupiedSlots.length === 0 ? (
+        ) : occupiedSlots.length === 0 && figures.length === 0 ? (
           <div className="empty-state">
             <div className="empty-state__icon">
               <HardDrive size={32} />
@@ -97,44 +128,54 @@ export function DeviceInventoryPage() {
             </p>
           </div>
         ) : (
-          <div className="inventory-grid">
-            {occupiedSlots.map((slot) => (
-              <div key={slot.index} className="card inventory-item">
-                <div 
-                  className="inventory-item__info" 
-                  onClick={() => navigate(`/device/${slot.index}`)}
-                  style={{ cursor: "pointer" }}
-                >
-                  <div className="inventory-item__slot-badge">
-                    Slot {slot.index}
-                  </div>
+          <div className="inventory-sections">
+            {occupiedSlots.length > 0 && (
+              <section aria-labelledby="own-characters-title">
+                <h2 id="own-characters-title" className="inventory-section__title">Your characters</h2>
+                <div className="inventory-grid">
+                  {occupiedSlots.map((slot) => (
+                    <div key={slot.index} className="card inventory-item">
+                      <div 
+                        className="inventory-item__info" 
+                        onClick={() => navigate(`/device/${slot.index}`)}
+                        style={{ cursor: "pointer" }}
+                      >
+                        <div className="inventory-item__slot-badge">
+                          Slot {slot.index}
+                        </div>
 
-                  <h3 className="inventory-item__name">{slot.characterName || "Unknown Character"}</h3>
+                        <h3 className="inventory-item__name">{slot.characterName || "Unknown Character"}</h3>
 
-                  <div className="inventory-item__meta">
-                    {slot.trackCount} track{slot.trackCount !== 1 ? "s" : ""}
-                  </div>
+                        <div className="inventory-item__meta">
+                          {slot.trackCount} track{slot.trackCount !== 1 ? "s" : ""}
+                        </div>
+                      </div>
+                      <div className="inventory-item__actions">
+                        {slot.nfcPayload && (
+                          <button
+                            className="btn btn--ghost btn--icon btn--sm"
+                            onClick={() => setSelectedNfcPayload(slot.nfcPayload!)}
+                            title="Show NFC QR Code"
+                          >
+                            <QrCode size={16} />
+                          </button>
+                        )}
+                        <button
+                          className="btn btn--ghost btn--icon btn--sm btn--danger-hover"
+                          onClick={() => handleDelete(slot.index, slot.characterName || "Unknown Character")}
+                          title="Remove from device"
+                        >
+                          <Trash2 size={16} />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
                 </div>
-                <div className="inventory-item__actions">
-                  {slot.nfcPayload && (
-                    <button
-                      className="btn btn--ghost btn--icon btn--sm"
-                      onClick={() => setSelectedNfcPayload(slot.nfcPayload!)}
-                      title="Show NFC QR Code"
-                    >
-                      <QrCode size={16} />
-                    </button>
-                  )}
-                  <button
-                    className="btn btn--ghost btn--icon btn--sm btn--danger-hover"
-                    onClick={() => handleDelete(slot.index, slot.characterName || "Unknown Character")}
-                    title="Remove from device"
-                  >
-                    <Trash2 size={16} />
-                  </button>
-                </div>
-              </div>
-            ))}
+              </section>
+            )}
+            {figures.length > 0 && (
+              <DeviceFigures figures={figures} characters={registryCharacters} />
+            )}
           </div>
         )}
       </div>

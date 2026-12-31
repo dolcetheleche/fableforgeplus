@@ -59,6 +59,45 @@ impl DeviceKind {
         }
     }
 
+    /// Folder holding all figures.
+    fn figures_dir(&self, mountpoint: &Path) -> PathBuf {
+        mountpoint.join(match self {
+            DeviceKind::Classic => "MKI01",
+            DeviceKind::Plus => "PLAYER",
+        })
+    }
+
+    /// Figures outside FableForge's own slots, such as the official ones, by ID.
+    ///
+    /// Leaves out empty folders and anything that isn't a figure (`KTEST`,
+    /// playlists like `P0002`).
+    pub fn other_figures(&self, mountpoint: &Path) -> std::io::Result<Vec<Figure>> {
+        let mut figures = Vec::new();
+        for entry in fs::read_dir(self.figures_dir(mountpoint))? {
+            let entry = entry?;
+            let name = entry.file_name();
+            let Some(id) = name.to_str().and_then(parse_figure_folder) else { continue };
+            if is_own_slot(id) {
+                continue;
+            }
+            let track_count = fs::read_dir(entry.path())
+                .into_iter()
+                .flatten()
+                .flatten()
+                .filter(|f| self.parse_track_num(&f.file_name().to_string_lossy()).is_some())
+                .count();
+            if track_count > 0 {
+                figures.push(Figure {
+                    figure_id: id.to_string(),
+                    nfc_payload: figure_payload(id),
+                    track_count,
+                });
+            }
+        }
+        figures.sort_by(|a, b| a.figure_id.cmp(&b.figure_id));
+        Ok(figures)
+    }
+
     /// File name of a track. `track_num` is 1-based, as in the writer.
     pub fn track_file_name(&self, track_num: usize) -> String {
         match self {
@@ -96,6 +135,26 @@ impl DeviceKind {
     }
 }
 
+/// A figure on the device that FableForge did not write.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Figure {
+    pub figure_id: String,
+    pub nfc_payload: String,
+    pub track_count: usize,
+}
+
+/// `K0126` → `0126`
+fn parse_figure_folder(name: &str) -> Option<&str> {
+    let id = name.strip_prefix('K')?;
+    (id.len() == 4 && id.bytes().all(|b| b.is_ascii_digit())).then_some(id)
+}
+
+/// IDs 5001 to 5500 are FableForge's slots.
+fn is_own_slot(figure_id: &str) -> bool {
+    ("5001"..="5500").contains(&figure_id)
+}
+
 fn parse_two_digits(s: &str) -> Option<usize> {
     if s.len() == 2 && s.bytes().all(|b| b.is_ascii_digit()) {
         s.parse().ok()
@@ -111,7 +170,11 @@ pub fn figure_id(slot_index: usize) -> String {
 
 /// NFC text record to write on the tag for a slot, e.g. `02190530500100`.
 pub fn nfc_payload(slot_index: usize) -> String {
-    format!("02190530{}00", figure_id(slot_index))
+    figure_payload(&figure_id(slot_index))
+}
+
+fn figure_payload(figure_id: &str) -> String {
+    format!("02190530{figure_id}00")
 }
 
 /// JSON written to `PLAYER/K5xxx/info` on a FABA+ card.
@@ -167,6 +230,35 @@ mod tests {
         assert_eq!(DeviceKind::Classic.slot_dir(mp, 1), PathBuf::from("/mnt/faba/MKI01/K5001"));
         assert_eq!(DeviceKind::Plus.slot_dir(mp, 1), PathBuf::from("/mnt/faba/PLAYER/K5001"));
         assert_eq!(DeviceKind::Plus.slot_dir(mp, 500), PathBuf::from("/mnt/faba/PLAYER/K5500"));
+    }
+
+    #[test]
+    fn lists_official_figures() {
+        let card = tempdir().unwrap();
+        let add = |path: &str| {
+            let file = card.path().join(path);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, "x").unwrap();
+        };
+        for file in [
+            "PLAYER/K0190/00.faba", "PLAYER/K0190/01.faba", "PLAYER/K0190/info", "PLAYER/K0190/._00.faba",
+            "PLAYER/K0126/00.faba",
+            "PLAYER/K5001/00.faba", "PLAYER/K5500/00.faba", // own slots
+            "PLAYER/K0300/info",                            // no tracks
+            "PLAYER/KTEST/00.faba", "PLAYER/P0002/00.faba", "PLAYER/.DS_Store",
+        ] {
+            add(file);
+        }
+
+        let figures = DeviceKind::Plus.other_figures(card.path()).unwrap();
+        let found: Vec<_> = figures.iter().map(|f| (f.figure_id.as_str(), f.track_count)).collect();
+        assert_eq!(found, [("0126", 1), ("0190", 2)]);
+        assert_eq!(figures[0].nfc_payload, "02190530012600");
+
+        add("MKI01/K0007/CP01.MKI");
+        let classic = DeviceKind::Classic.other_figures(card.path()).unwrap();
+        assert_eq!(classic.len(), 1);
+        assert_eq!(classic[0].figure_id, "0007");
     }
 
     #[test]
