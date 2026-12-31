@@ -44,17 +44,18 @@ NTAG213 tag with the text record `02190530XXXX00`.
 ## Notes and limits
 
 - **Use MP3 files.** On the FABA+, tracks are copied as they are, with their
-  ID3 tags removed. There is no re-encoding. Original cards use 96 kbps /
-  44.1 kHz MP3, and other MP3 bitrates played fine in testing.
+  ID3 tags removed. There is no re-encoding. The original card inspected
+  used 96 kbps / 44.1 kHz MP3. Other bitrates have not been tested systematically.
 - **Don't reuse IDs of official figures.** The 5001–5500 range used by
-  FableForge doesn't collide with official FABA figures (0001–0999 in the
-  merged registry).
+  FableForge is not used by any figure in the merged fabalicious registry
+  (its IDs run from 0010 up into the 1000s, plus 9999). Playback of an ID in
+  this range on a real FABA+ is not confirmed yet; only 0999 has been tested.
 - **FABA+ and tags:** the myfaba-hacks FAQ reports that the FABA+ can link a
   tag's serial number to the first figure ID it saw. Rewriting an official tag
   worked in testing, but use blank NTAG213 tags where you can.
 - FableForge keeps its bookkeeping in `.fableforge.db` (plus `-wal`/`-shm`
-  files) at the card root, the same as on the classic box. The FABA+ ignores
-  these files.
+  files) at the card root, the same as on the classic box. How the FABA+
+  reacts to these extra files has not been tested yet.
 - The `UI/` folder (system sounds) and existing official `K0xxx` folders are
   never touched.
 
