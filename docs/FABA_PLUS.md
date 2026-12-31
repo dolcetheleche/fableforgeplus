@@ -57,3 +57,23 @@ NTAG213 tag with the text record `02190530XXXX00`.
   these files.
 - The `UI/` folder (system sounds) and existing official `K0xxx` folders are
   never touched.
+
+## Releases (universal macOS DMG)
+
+`.github/workflows/plus-release.yml` (on `main`) checks
+[fableworld/fableforge](https://github.com/fableworld/fableforge) every day.
+When upstream publishes a new tag `X.Y.Z`, the workflow:
+
+1. merges that tag into `faba-plus` and runs the Rust tests,
+2. builds a universal DMG (Apple Silicon + Intel, ad-hoc signed),
+3. publishes it as release **`X.Y.Z-plus`** with a SHA-256 checksum.
+
+If the merge conflicts, it opens an issue and builds nothing. To build by
+hand, go to **Actions → FableForge Plus: universal macOS DMG → Run workflow**,
+optionally with a tag and *force*.
+
+The DMG isn't notarized. After installing it, run
+`xattr -dr com.apple.quarantine /Applications/FableForge.app` once.
+FableForge Plus keeps the upstream app ID (`dev.d71.fableforge`), so it
+replaces the official FableForge app and keeps its library, settings and
+the OpenFable "Open in FableForge" link.
