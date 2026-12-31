@@ -48,14 +48,14 @@ NTAG213 tag with the text record `02190530XXXX00`.
   used 96 kbps / 44.1 kHz MP3. Other bitrates have not been tested systematically.
 - **Don't reuse IDs of official figures.** The 5001–5500 range used by
   FableForge is not used by any figure in the merged registry in openfableplus
-  (its IDs run from 0010 up into the 1000s, plus 9999). Playback of an ID in
-  this range on a real FABA+ is not confirmed yet; only 0999 has been tested.
+  (its IDs run from 0010 up into the 1000s, plus 9999). A figure
+  written by FableForge in this range has been played on a real FABA+.
 - **FABA+ and tags:** the myfaba-hacks FAQ reports that the FABA+ can link a
   tag's serial number to the first figure ID it saw. Rewriting an official tag
   worked in testing, but use blank NTAG213 tags where you can.
 - FableForge keeps its bookkeeping in `.fableforge.db` (plus `-wal`/`-shm`
-  files) at the card root, the same as on the classic box. How the FABA+
-  reacts to these extra files has not been tested yet.
+  files) at the card root, the same as on the classic box. A FABA+
+  played a figure with these files on the card.
 - The `UI/` folder (system sounds) and existing official `K0xxx` folders are
   never touched.
 
