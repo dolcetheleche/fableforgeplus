@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { useAtom, useSetAtom } from "jotai";
 import { deviceService, SlotCheckResult } from "@/services/device";
+import { manualWriteOpenAtom } from "@/stores/cardSync";
 import { deviceSlotsAtom, writeProgressAtom } from "@/stores/device";
 import { SlotSelectionDialog } from "./SlotSelectionDialog";
 import { WriteProgressDialog } from "./WriteProgressDialog";
@@ -46,6 +47,13 @@ export function WriteFlowOrchestrator({
   const [suggestedSlot, setSuggestedSlot] = useState<number | null>(null);
   const [slotCheck, setSlotCheck] = useState<SlotCheckResult | null>(null);
   const [lastNfcPayload, setLastNfcPayload] = useState<string | null>(null);
+
+  // The card sync waits while this is open
+  const setManualWriteOpen = useSetAtom(manualWriteOpenAtom);
+  useEffect(() => {
+    setManualWriteOpen(open);
+    return () => setManualWriteOpen(false);
+  }, [open, setManualWriteOpen]);
 
   // Step 0: Listen for write progress events
   useEffect(() => {

@@ -69,6 +69,8 @@ export const CollectionSchema = z.object({
   description: z.string().optional(),
   cover_image: z.string().optional(),
   characters: z.array(CharacterSchema),
+  /** Write new and changed characters to the card whenever it is inserted. */
+  sync_to_card: z.boolean().optional(),
   created_at: z.string(),
   updated_at: z.string(),
 });

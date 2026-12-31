@@ -1,7 +1,8 @@
 name: macOS start test
 
 # Builds the app and starts it next to a fake FABA+ card (a FAT32 disk image
-# with PLAYER/ and UI/). Fails if no window appears or the card isn't opened.
+# with PLAYER/ and UI/). Fails if no window appears, the card isn't opened, or a
+# collection prepared before inserting the card isn't synced to it.
 on:
   push:
     branches: [faba-plus]
@@ -54,11 +55,24 @@ jobs:
           let mine = all.filter { ($0["kCGWindowOwnerName"] as? String)?.lowercased() == "fableforge" && ($0["kCGWindowIsOnscreen"] as? Bool) == true }
           print(mine.count)
           SWIFT
+          # A collection prepared without a card, set to be synced
+          DATA="$HOME/Library/Application Support/dev.d71.fableforge"
+          mkdir -p "$DATA"
+          for n in 1 2; do head -c 300000 /dev/urandom > "$DATA/0$n.mp3"; done
+          cat > "$DATA/fableforge-data.json" <<JSON
+          {"collections": [{"id": "c", "name": "Kids", "sync_to_card": true,
+            "created_at": "2027-01-01T00:00:00Z", "updated_at": "2027-01-01T00:00:00Z",
+            "characters": [{"id": "x", "name": "Test", "gallery_images": [], "models_3d": [],
+              "tracks": [{"local_path": "$DATA/01.mp3"}, {"local_path": "$DATA/02.mp3"}]}]}]}
+          JSON
+          hdiutil detach /Volumes/FABATEST
           BIN=$(find src-tauri/target/debug -maxdepth 1 -type f -perm +111 -iname fableforge | head -1)
           "$BIN" > app.log 2>&1 &
           PID=$!
           sleep 25
           if ! kill -0 "$PID"; then echo "::error::The app quit"; cat app.log; exit 1; fi
+          hdiutil attach card.dmg
+          sleep 20
           sample "$PID" 2 -file sample.txt > /dev/null
           WINDOWS=$(swift windows.swift)
           echo "windows: $WINDOWS"
@@ -67,3 +81,8 @@ jobs:
           sed -n '1,60p' sample.txt | cut -c1-180
           [ "$WINDOWS" -gt 0 ] || { echo "::error::No window appeared"; exit 1; }
           [ -f /Volumes/FABATEST/.fableforge.db ] || { echo "::error::The card was not opened"; exit 1; }
+          ls -l /Volumes/FABATEST/PLAYER/K5001 || true
+          for f in 00.faba 01.faba info; do
+            [ -s "/Volumes/FABATEST/PLAYER/K5001/$f" ] || { echo "::error::The collection was not synced to the card"; exit 1; }
+          done
+          cmp "$DATA/02.mp3" /Volumes/FABATEST/PLAYER/K5001/01.faba

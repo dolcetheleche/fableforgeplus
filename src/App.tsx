@@ -14,7 +14,9 @@ import { DeviceCharacterDetailPage } from "@/pages/DeviceCharacterDetailPage";
 
 import { ToastProvider } from "@/components/ToastProvider";
 import { RecoveryDialog } from "@/components/RecoveryDialog";
+import { CardSyncBanner } from "@/components/CardSyncBanner";
 import { DeepLinkResolver } from "@/components/DeepLinkResolver";
+import { useCardSync } from "@/hooks/useCardSync";
 import { useDeepLinkListener } from "@/hooks/useDeepLinkListener";
 import { deviceService, type PendingOperation } from "@/services/device";
 import { useState } from "react";
@@ -33,6 +35,8 @@ export function App() {
 
   // Deep link listener (cold start + warm start)
   useDeepLinkListener();
+
+  const syncCard = useCardSync();
 
   // Recovery & Device detection
   useEffect(() => {
@@ -58,7 +62,8 @@ export function App() {
     deviceService.checkDevice().then((status) => {
       setDevice(status);
       if (status.connected) {
-        checkRecovery();
+        // The sync repairs its own interrupted writes, so look for leftovers after it
+        syncCard().then(checkRecovery);
         loadSlots();
       }
     }).catch(() => {});
@@ -67,7 +72,8 @@ export function App() {
     const unlisten = deviceService.onDeviceStatusChanged((status) => {
       setDevice(status);
       if (status.connected) {
-        checkRecovery();
+        // The sync repairs its own interrupted writes, so look for leftovers after it
+        syncCard().then(checkRecovery);
         loadSlots();
       } else {
         setPendingOps([]);
@@ -78,7 +84,7 @@ export function App() {
     return () => {
       unlisten.then((fn) => fn());
     };
-  }, [setDevice, setSlots]);
+  }, [setDevice, setSlots, syncCard]);
 
   const handleRecoveryResolved = async () => {
     // Refresh the list
@@ -99,6 +105,7 @@ export function App() {
       <div className="app-layout">
         <Sidebar />
         <main className="main-content">
+          <CardSyncBanner />
           <Routes>
             <Route path="/" element={<GalleryPage />} />
             <Route path="/collections" element={<CollectionsPage />} />

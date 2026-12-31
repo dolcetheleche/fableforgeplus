@@ -350,6 +350,60 @@ body {
   padding: var(--space-6);
 }
 
+/* --- Card sync --- */
+.card-sync {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-6);
+  border-bottom: 1px solid var(--color-border-subtle);
+  background: var(--color-surface);
+  font-size: var(--text-sm);
+  flex-shrink: 0;
+  max-height: 40vh;
+  overflow-y: auto;
+}
+
+.card-sync > svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--color-primary);
+}
+
+.card-sync--problem > svg {
+  color: var(--color-warning, #f59e0b);
+}
+
+.card-sync__body {
+  flex: 1;
+}
+
+.card-sync__tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.card-sync-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  font-size: var(--text-sm);
+}
+
+.card-sync-toggle__label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  cursor: pointer;
+}
+
+.card-sync-toggle__hint {
+  color: var(--color-text-secondary);
+}
+
 /* --- Buttons --- */
 .btn {
   display: inline-flex;

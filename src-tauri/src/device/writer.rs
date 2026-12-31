@@ -40,7 +40,7 @@ pub struct WriteCharacterParams {
 /// 1. **Pre-write:** Insert character into DB with status "writing", create pending operation
 /// 2. **Write:** For each track: encode to .MKI.partial → rename to .MKI → verify size
 /// 3. **Post-write:** Remove pending operation, update status to "ready"
-/// 4. **Rollback (on error):** Remove .partial files, remove DB entries
+/// 4. **Rollback (on error):** Remove the tracks written so far, remove DB entries
 ///
 /// The DB handle is locked only briefly for each DB operation (not across await points).
 pub async fn write_character(
@@ -66,7 +66,8 @@ pub async fn write_character(
         let guard = db_handle.lock().map_err(|_| FabaError::Communication)?;
         let conn = guard.as_ref().ok_or(FabaError::NotDetected)?;
 
-        // Delete any existing character in this slot first
+        // This write replaces whatever was in the slot, including an interrupted write
+        let _ = device_db::delete_pending_ops_for_slot(conn, slot);
         let _ = device_db::delete_character(conn, slot);
 
         let char_params = InsertCharacterParams {
@@ -152,6 +153,7 @@ pub async fn write_character(
             );
             crate::core::network::download_to_temp_file(&track_str).await.map_err(|e| {
                 eprintln!("Download error for track {track_num}: {e}");
+                abort_write(db_handle, &slot_dir, kind, slot, op_id);
                 e
             })?
         } else {
@@ -187,9 +189,12 @@ pub async fn write_character(
                     status: "error".into(),
                 },
             );
-            let _ = integrity::cleanup_partial_files(mountpoint, slot);
-            rollback_db(db_handle, slot, op_id);
-            return Err(FabaError::Communication);
+            abort_write(db_handle, &slot_dir, kind, slot, op_id);
+            let action = format!("Failed to write track {track_num}");
+            return Err(match err.downcast_ref::<std::io::Error>() {
+                Some(e) => FabaError::card_io(&action, e),
+                None => FabaError::Custom(format!("{action}: {err}")),
+            });
         }
 
         // Capture file size before rename for post-rename verification
@@ -201,8 +206,7 @@ pub async fn write_character(
         // Rename .partial → final
         if let Err(err) = fs::rename(&partial_path, &final_path) {
             eprintln!("Rename error for track {track_num}: {err}");
-            let _ = integrity::cleanup_partial_files(mountpoint, slot);
-            rollback_db(db_handle, slot, op_id);
+            abort_write(db_handle, &slot_dir, kind, slot, op_id);
             return Err(FabaError::Custom(format!(
                 "Failed to rename track {}: {}",
                 track_num, err
@@ -212,8 +216,7 @@ pub async fn write_character(
         // Post-rename verification: check file size matches
         if expected_size > 0 && !integrity::verify_file_size(&final_path, expected_size) {
             eprintln!("Post-rename size mismatch for track {track_num}");
-            let _ = integrity::cleanup_partial_files(mountpoint, slot);
-            rollback_db(db_handle, slot, op_id);
+            abort_write(db_handle, &slot_dir, kind, slot, op_id);
             return Err(FabaError::Custom(format!(
                 "Post-rename integrity check failed for track {}",
                 track_num
@@ -244,8 +247,7 @@ pub async fn write_character(
     // Written last, so an interrupted write never looks like a finished figure.
     if kind == DeviceKind::Plus {
         if let Err(e) = layout::write_plus_info(&slot_dir, slot, total_tracks) {
-            let _ = integrity::cleanup_partial_files(mountpoint, slot);
-            rollback_db(db_handle, slot, op_id);
+            abort_write(db_handle, &slot_dir, kind, slot, op_id);
             return Err(FabaError::Custom(format!("Failed to write info file: {}", e)));
         }
     }
@@ -312,6 +314,17 @@ pub fn delete_character_from_slot(
 }
 
 // --- Helpers ---
+
+/// Undo a failed write: remove the tracks written so far, then the DB entries.
+///
+/// Without this the slot would keep half a figure that belongs to nobody.
+fn abort_write(db_handle: &DbHandle, slot_dir: &Path, kind: DeviceKind, slot: usize, op_id: i64) {
+    let _ = clear_track_files(slot_dir, kind);
+    if kind == DeviceKind::Plus {
+        let _ = fs::remove_dir(slot_dir);
+    }
+    rollback_db(db_handle, slot, op_id);
+}
 
 /// Rollback DB state on error — delete pending op and character entry.
 fn rollback_db(db_handle: &DbHandle, slot: usize, op_id: i64) {

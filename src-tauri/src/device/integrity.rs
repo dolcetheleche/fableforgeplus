@@ -156,7 +156,7 @@ pub fn compute_content_hash(
 }
 
 /// Count finished track files in a slot directory (excluding classic placeholders).
-fn count_mki_files(mountpoint: &Path, slot_index: usize) -> usize {
+pub fn count_mki_files(mountpoint: &Path, slot_index: usize) -> usize {
     let kind = DeviceKind::of(mountpoint);
     let dir = kind.slot_dir(mountpoint, slot_index);
     if !dir.is_dir() {
@@ -179,6 +179,17 @@ fn count_mki_files(mountpoint: &Path, slot_index: usize) -> usize {
                 .count()
         })
         .unwrap_or(0)
+}
+
+/// Whether a slot holds anything, including files FableForge doesn't know.
+pub fn has_files(mountpoint: &Path, slot_index: usize) -> bool {
+    let dir = slot_dir(mountpoint, slot_index);
+    if DeviceKind::of(mountpoint) == DeviceKind::Classic {
+        return count_mki_files(mountpoint, slot_index) > 0; // slots come with placeholders
+    }
+    fs::read_dir(dir).is_ok_and(|entries| {
+        entries.flatten().any(|e| !e.file_name().to_string_lossy().starts_with('.'))
+    })
 }
 
 /// Clean up .partial files left from interrupted operations.

@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { useAtom } from "jotai";
+import { useAtom, useAtomValue } from "jotai";
 import { Smartphone, Trash2, HardDrive, RefreshCw, QrCode } from "lucide-react";
 import { deviceStatusAtom, deviceSlotsAtom, type DeviceFigure } from "@/stores/device";
 import { deviceService } from "@/services/device";
 import { useToast } from "@/components/ToastProvider";
 import { confirmRemoval } from "@/lib/confirmRemoval";
+import { isCardSyncingAtom } from "@/stores/cardSync";
 import { NfcQrDialog } from "@/components/NfcQrDialog";
 import { DeviceFigures } from "@/components/DeviceFigures";
 import { getStoredCharacters } from "@/lib/store";
@@ -14,6 +15,7 @@ import type { Character } from "@/lib/schemas";
 export function DeviceInventoryPage() {
   const [device] = useAtom(deviceStatusAtom);
   const [slots, setSlots] = useAtom(deviceSlotsAtom);
+  const isCardSyncing = useAtomValue(isCardSyncingAtom);
   const [figures, setFigures] = useState<DeviceFigure[]>([]);
   const [registryCharacters, setRegistryCharacters] = useState<Character[]>([]);
   const [loading, setLoading] = useState(false);
@@ -163,6 +165,7 @@ export function DeviceInventoryPage() {
                         <button
                           className="btn btn--ghost btn--icon btn--sm btn--danger-hover"
                           onClick={() => handleDelete(slot.index, slot.characterName || "Unknown Character")}
+                          disabled={isCardSyncing}
                           title="Remove from device"
                         >
                           <Trash2 size={16} />

@@ -26,6 +26,7 @@ import {
 } from "@/lib/store";
 import { CharacterForm } from "@/components/CharacterForm";
 import type { Character, Collection } from "@/lib/schemas";
+import { CardSyncToggle } from "@/components/CardSyncToggle";
 import { s3Service } from "@/services/s3";
 import type { S3Config, SyncMetadata, CharacterSyncInput } from "@/stores/s3";
 
@@ -146,6 +147,14 @@ export function EditorPage() {
     const all = await getCollections();
     setCollections(all);
     toast("Character saved", "success");
+  };
+
+  const handleToggleCardSync = async (enabled: boolean) => {
+    if (!collection) return;
+    const updated: Collection = { ...collection, sync_to_card: enabled };
+    await saveCollection(updated);
+    setCollection(updated);
+    setCollections(await getCollections());
   };
 
   // --- Sync Handlers ---
@@ -328,6 +337,12 @@ export function EditorPage() {
         <h1 className="main-content__title" style={{ flex: 1 }}>
           {collection?.name ?? "Loading..."}
         </h1>
+        {collection && (
+          <CardSyncToggle
+            enabled={collection.sync_to_card ?? false}
+            onChange={handleToggleCardSync}
+          />
+        )}
         {s3Config && (
           <div
             style={{

@@ -15,6 +15,7 @@ import {
 import { charactersAtom } from "@/stores/registries";
 import { registryService } from "@/services/registry";
 import { deviceStatusAtom } from "@/stores/device";
+import { isCardSyncingAtom } from "@/stores/cardSync";
 import {
   ephemeralCharacterAtom,
   ephemeralRegistryMetaAtom,
@@ -31,6 +32,7 @@ export function CharacterDetailPage() {
   const [characters] = useAtom(charactersAtom);
   const setCharacters = useSetAtom(charactersAtom);
   const [device] = useAtom(deviceStatusAtom);
+  const isCardSyncing = useAtomValue(isCardSyncingAtom);
   const [character, setCharacter] = useState<Character | undefined>();
   const [isEphemeral, setIsEphemeral] = useState(false);
 
@@ -136,10 +138,12 @@ export function CharacterDetailPage() {
         <button
           className="btn btn--primary"
           onClick={handleWriteToDevice}
-          disabled={!device.connected || character.tracks.length === 0}
+          disabled={!device.connected || isCardSyncing || character.tracks.length === 0}
           title={
             !device.connected
               ? "No device connected"
+              : isCardSyncing
+                ? "Wait until the card is synced"
               : character.tracks.length === 0
                 ? "No tracks to write"
                 : "Write character to device"

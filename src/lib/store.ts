@@ -126,3 +126,15 @@ export async function getCollectionById(
   return collections.find((c) => c.id === id);
 }
 
+// --- Card slots ---
+
+/** Slot of each synced character by ID. Kept, because its NFC tag points to that slot. */
+export async function getCardSlots(): Promise<Record<string, number>> {
+  const store = await getStore();
+  return (await store.get<Record<string, number>>("card_slots")) ?? {};
+}
+
+export async function setCardSlot(characterId: string, slot: number): Promise<void> {
+  const store = await getStore();
+  await store.set("card_slots", { ...(await getCardSlots()), [characterId]: slot });
+}

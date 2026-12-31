@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { convertFileSrc } from "@tauri-apps/api/core";
-import { useAtom } from "jotai";
+import { useAtom, useAtomValue } from "jotai";
+import { isCardSyncingAtom } from "@/stores/cardSync";
 import {
   ArrowLeft,
   Music,
@@ -23,6 +24,7 @@ export function DeviceCharacterDetailPage() {
   const { slotIndex } = useParams<{ slotIndex: string }>();
   const navigate = useNavigate();
   const [device] = useAtom(deviceStatusAtom);
+  const isCardSyncing = useAtomValue(isCardSyncingAtom);
   const [character, setCharacter] = useState<DeviceCharacterDto | null>(null);
   const [parsedTracks, setParsedTracks] = useState<Track[]>([]);
   const [loading, setLoading] = useState(true);
@@ -187,6 +189,7 @@ export function DeviceCharacterDetailPage() {
           <button
             className="btn btn--ghost btn--danger-hover btn--sm"
             onClick={handleDelete}
+            disabled={isCardSyncing}
             title="Remove from device"
           >
             <Trash2 size={16} />

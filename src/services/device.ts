@@ -95,6 +95,23 @@ export type SlotCheckResult =
       fileCount: number;
     };
 
+/** A character that should be on the card, for `planCardSync`. */
+export interface SyncCharacter {
+  id: string;
+  name: string;
+  description?: string;
+  registryUrl?: string;
+  tracks: string[];
+  knownSlot?: number;
+}
+
+export interface SyncStep {
+  characterId: string;
+  action: "new" | "changed" | "unchanged" | "missingFiles" | "slotTaken" | "cardFull";
+  slot: number | null;
+  contentHash: string | null;
+}
+
 export const deviceService = {
   async checkDevice(): Promise<DeviceStatus> {
     const status = await invoke<DeviceStatusDto>("check_device");
@@ -111,6 +128,10 @@ export const deviceService = {
 
   async getFigures(): Promise<DeviceFigure[]> {
     return invoke<DeviceFigure[]>("get_device_figures");
+  },
+
+  async planCardSync(characters: SyncCharacter[]): Promise<SyncStep[]> {
+    return invoke<SyncStep[]>("plan_card_sync", { characters });
   },
 
   async writeCharacterToSlot(params: {

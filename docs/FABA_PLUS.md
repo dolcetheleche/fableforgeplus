@@ -46,6 +46,14 @@ NTAG213 tag with the text record `02190530XXXX00`.
 - **Your own OpenFable:** the QR codes open `openfable.d71.dev` unless you enter
   another address under **Settings > OpenFable**. It must be an `https` address,
   because phones only write tags from secure pages.
+- **Sync to card:** switch it on in the editor of a collection, and its figures are
+  written whenever you insert the card, or a few seconds after an edit if it is already
+  in. You can build the collection without the card.
+  - Only new and changed figures are written. An interrupted write is repaired next time.
+  - Every figure keeps its slot, also on a second card, so NFC tags stay valid.
+  - Nothing is deleted: figures you remove from the collection stay on the card until you
+    remove them in the **Device** tab. A synced figure removed only there comes back.
+  - A slot that holds anything else is never overwritten; you get a message instead.
 - **Official figures:** the **Device** tab also lists other figures on the card,
   such as official ones. Their names come from your registries, matched by
   figure ID. They are only shown, never changed or removed.

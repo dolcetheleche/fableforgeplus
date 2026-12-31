@@ -190,6 +190,30 @@ fn get_device_figures(maybe_faba: State<FabaState>) -> Result<Vec<crate::device:
         .map_err(|e| FabaError::card_io("Failed to read the figures", &e))
 }
 
+/// Compare characters with the card, to see which ones have to be written.
+#[tauri::command]
+async fn plan_card_sync(
+    maybe_faba: State<'_, FabaState>,
+    db_state: State<'_, DeviceDbState>,
+    characters: Vec<crate::device::sync::SyncCharacter>,
+) -> Result<Vec<crate::device::sync::SyncStep>, FabaError> {
+    let mountpoint = {
+        let guard = maybe_faba.lock().map_err(|_| FabaError::Communication)?;
+        guard.as_ref().ok_or(FabaError::NotDetected)?.mountpoint_path()
+    };
+    ensure_device_db(&db_state, &mountpoint)?;
+
+    // Reads all audio files, so keep it off the threads that serve the window
+    let db_handle: DeviceDbState = db_state.inner().clone();
+    tokio::task::spawn_blocking(move || {
+        let guard = db_handle.lock().map_err(|_| FabaError::Communication)?;
+        let conn = guard.as_ref().ok_or(FabaError::NotDetected)?;
+        Ok(crate::device::sync::plan(conn, &mountpoint, &characters)?)
+    })
+    .await
+    .map_err(|_| FabaError::Communication)?
+}
+
 /// Open the card's database if that failed when the card was inserted, and
 /// report the actual reason if it still can't be opened.
 fn ensure_device_db(db_state: &DeviceDbState, mountpoint: &std::path::Path) -> Result<(), FabaError> {
@@ -236,6 +260,12 @@ async fn write_character_to_slot(
 
     let nfc_payload = crate::device::layout::nfc_payload(slot);
     let db_handle: DeviceDbState = db_state.inner().clone();
+
+    // Lets the card sync see that a figure written by hand is already up to date
+    let content_hash = content_hash.or_else(|| {
+        let name = character_name.as_deref()?;
+        Some(integrity::compute_content_hash(&tracks, name, description.as_deref()))
+    });
 
     let params = WriteCharacterParams {
         slot_index: slot,
@@ -954,6 +984,7 @@ pub fn run() {
             check_device,
             get_device_slots,
             get_device_figures,
+            plan_card_sync,
             write_character_to_slot,
             check_slot_status,
             check_character_on_device,
