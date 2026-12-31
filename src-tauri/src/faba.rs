@@ -7,11 +7,13 @@ use lazy_static::lazy_static;
 use mountpoints::mountpaths;
 use regex::Regex;
 
+use crate::device::layout::{self, DeviceKind};
 use crate::mki;
 use crate::mki::encode_using_tempfile;
 
 pub struct FabaBox {
     mountpoint: PathBuf,
+    kind: DeviceKind,
 }
 
 const NUM_SLOTS: usize = 500;
@@ -29,18 +31,26 @@ impl FabaBox {
         self.mountpoint.clone()
     }
 
+    pub fn kind(&self) -> DeviceKind {
+        self.kind
+    }
+
     pub fn detect() -> Option<Self> {
         // TODO: find a way to extract mountpoint from device
         // let devices = usb_enumeration::enumerate(Some(58807), Some(2065));
 
+        // Classic boxes expose MKI01/, FABA+ microSD cards expose PLAYER/ + UI/.
         mountpaths()
             .unwrap_or_default()
             .into_iter()
-            .find(|base| base.join("MKI01").is_dir())
-            .map(|mountpoint| Self { mountpoint })
+            .find_map(|base| DeviceKind::detect(&base).map(|kind| Self { mountpoint: base, kind }))
     }
 
     pub fn initialize_freefaba_fs(&self) -> anyhow::Result<()> {
+        if self.kind == DeviceKind::Plus {
+            // FABA+ needs no placeholder folders: a figure without content just blinks.
+            return Ok(());
+        }
         for idx in 1..=NUM_SLOTS {
             let collection_path = self.build_collection_dir(idx);
             let first_track_path = collection_path.join("CP01.MKI");
@@ -56,16 +66,24 @@ impl FabaBox {
 
     pub async fn write_track(&self, slot: usize, track: usize, source_path: impl AsRef<Path>) -> anyhow::Result<()> {
         let collection_path = self.build_collection_dir(slot);
-        let track_path = collection_path.join(format!("CP{:02}.MKI", track + 1));
+        let track_path = collection_path.join(self.kind.track_file_name(track + 1));
         if track > 0 && track_path.exists() {
             bail!("Track {track} already defined for collection {slot}!")
         }
-        encode_using_tempfile(source_path, track_path, slot, track + 1).await?;
+        match self.kind {
+            DeviceKind::Classic => encode_using_tempfile(source_path, track_path, slot, track + 1).await?,
+            DeviceKind::Plus => {
+                fs::create_dir_all(&collection_path)?;
+                layout::copy_plus_track(source_path.as_ref(), &track_path).await?;
+                let total = self.count_tracks(slot);
+                layout::write_plus_info(&collection_path, slot, total)?;
+            }
+        }
         Ok(())
     }
 
     fn build_collection_dir(&self, index: usize) -> PathBuf {
-        self.mountpoint.join(format!("MKI01/K5{index:03}"))
+        self.kind.slot_dir(&self.mountpoint, index)
     }
 
     pub fn list_slots(&self) -> Vec<FabaSlot> {
@@ -107,7 +125,7 @@ impl FabaBox {
             for entry in fs::read_dir(&dir)? {
                 let entry = entry?;
                 if entry.file_name().to_str()
-                    .map(|n| n.ends_with(".MKI"))
+                    .map(|n| self.kind.is_managed_file(n))
                     .unwrap_or(false)
                 {
                     fs::remove_file(entry.path())?;
@@ -126,18 +144,25 @@ impl FabaBox {
     pub fn list_tracks(&self, slot_idx: usize) -> anyhow::Result<Vec<Track>> {
         let entries = fs::read_dir(self.build_collection_dir(slot_idx))?;
         let result = entries.into_iter()
-            .filter_map(|path_res| path_res.map(Self::detect_track).transpose())
+            .filter_map(|path_res| path_res.map(|p| self.detect_track(p)).transpose())
             .collect::<Result<Vec<_>, _>>()?;
         Ok(result)
     }
 
-    fn detect_track(path: DirEntry) -> Option<Track> {
-        path.file_name().to_str()
-            .and_then(|filename| TRACK_FILENAME_REGEX.captures(filename))
-            .map(|cap| Track {
+    fn detect_track(&self, path: DirEntry) -> Option<Track> {
+        let filename = path.file_name();
+        let filename = filename.to_str()?;
+        let track = match self.kind {
+            DeviceKind::Classic => TRACK_FILENAME_REGEX.captures(filename).map(|cap| Track {
                 index: cap[1].parse().expect("Error parsing value"),
-            })
-            .filter(|track| !Self::is_placeholder_track(track, &path))
+            })?,
+            DeviceKind::Plus => Track { index: self.kind.parse_track_num(filename)? },
+        };
+        if self.kind == DeviceKind::Classic && Self::is_placeholder_track(&track, &path) {
+            None
+        } else {
+            Some(track)
+        }
     }
 
     fn is_placeholder_track(track: &Track, path: &DirEntry) -> bool {
@@ -188,7 +213,8 @@ mod test {
     #[test]
     fn test_build_collection_dir() {
         let faba = FabaBox {
-            mountpoint: PathBuf::from("/mnt/faba")
+            mountpoint: PathBuf::from("/mnt/faba"),
+            kind: DeviceKind::Classic,
         };
         assert_eq!(faba.build_collection_dir(1), PathBuf::from("/mnt/faba/MKI01/K5001"));
         assert_eq!(faba.build_collection_dir(99), PathBuf::from("/mnt/faba/MKI01/K5099"));

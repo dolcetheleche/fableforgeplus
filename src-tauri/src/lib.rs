@@ -68,15 +68,32 @@ async fn write_tracks(maybe_faba: State<'_, FabaState>, slot: usize, new_tracks:
         faba.mountpoint_path()
     };
 
+    let kind = crate::device::layout::DeviceKind::of(&mountpoint);
+    let collection_dir = kind.slot_dir(&mountpoint, slot);
     for track in new_tracks {
-        let collection_dir = mountpoint.join(format!("MKI01/K5{slot:03}"));
-        let track_path = collection_dir.join(format!("CP{:02}.MKI", track.track_number + 1));
-        encode_using_tempfile(track.path, track_path, slot, track.track_number + 1)
-            .await
-            .map_err(|err| {
-                eprintln!("Write error - {err}");
-                FabaError::Communication
-            })?;
+        let track_path = collection_dir.join(kind.track_file_name(track.track_number + 1));
+        let result = match kind {
+            crate::device::layout::DeviceKind::Classic => {
+                encode_using_tempfile(track.path, track_path, slot, track.track_number + 1).await
+            }
+            crate::device::layout::DeviceKind::Plus => {
+                std::fs::create_dir_all(&collection_dir).map_err(|_| FabaError::Communication)?;
+                crate::device::layout::copy_plus_track(std::path::Path::new(&track.path), &track_path).await
+            }
+        };
+        result.map_err(|err| {
+            eprintln!("Write error - {err}");
+            FabaError::Communication
+        })?;
+    }
+    if kind == crate::device::layout::DeviceKind::Plus {
+        let total = std::fs::read_dir(&collection_dir)
+            .map(|it| it.flatten()
+                .filter(|e| kind.parse_track_num(&e.file_name().to_string_lossy()).is_some())
+                .count())
+            .unwrap_or(0);
+        crate::device::layout::write_plus_info(&collection_dir, slot, total)
+            .map_err(|_| FabaError::Communication)?;
     }
     Ok(())
 }
@@ -111,10 +128,11 @@ fn check_device(maybe_faba: State<FabaState>) -> DeviceStatusDto {
     DeviceStatusDto {
         connected,
         mountpoint: if connected {
-            guard.and_then(|g| g.as_ref().map(|f| f.mountpoint_str()))
+            guard.as_ref().and_then(|g| g.as_ref().map(|f| f.mountpoint_str()))
         } else {
             None
         },
+        kind: guard.as_ref().and_then(|g| g.as_ref().map(|f| f.kind())),
     }
 }
 
@@ -187,7 +205,7 @@ async fn write_character_to_slot(
         None
     };
 
-    let nfc_payload = format!("021905305{:03}00", slot);
+    let nfc_payload = crate::device::layout::nfc_payload(slot);
     let db_handle: DeviceDbState = db_state.inner().clone();
 
     let params = WriteCharacterParams {
@@ -829,6 +847,7 @@ fn start_device_polling(app: AppHandle, faba_state: FabaState, db_state: DeviceD
 
             if is_connected != was_connected {
                 let mountpoint = new_faba.as_ref().map(|f| f.mountpoint_str());
+                let kind = new_faba.as_ref().map(|f| f.kind());
 
                 if is_connected {
                     if let Some(ref faba) = new_faba {
@@ -857,6 +876,7 @@ fn start_device_polling(app: AppHandle, faba_state: FabaState, db_state: DeviceD
                 let _ = app.emit("device-status-changed", DeviceStatusDto {
                     connected: is_connected,
                     mountpoint,
+                    kind,
                 });
                 was_connected = is_connected;
             }

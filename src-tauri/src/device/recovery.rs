@@ -55,10 +55,11 @@ pub fn complete_delete(
     if slot_dir.is_dir() {
         // We can reuse clear_mki_files from writer or move it to a common utility.
         // For now, let's just use a simple glob-like cleanup.
+        let kind = crate::device::layout::DeviceKind::of(mountpoint);
         if let Ok(entries) = std::fs::read_dir(&slot_dir) {
             for entry in entries.flatten() {
                 let name = entry.file_name().to_string_lossy().to_string();
-                if name.ends_with(".MKI") || name.ends_with(".partial") {
+                if kind.is_managed_file(&name) {
                     let _ = std::fs::remove_file(entry.path());
                 }
             }

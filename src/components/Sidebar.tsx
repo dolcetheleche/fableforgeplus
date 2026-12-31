@@ -107,7 +107,11 @@ export function Sidebar() {
               }`}
           />
           <Usb size={14} />
-          {device.connected ? "Device connected" : "No device"}
+          {device.connected
+            ? device.kind === "plus"
+              ? "FABA+ card connected"
+              : "Device connected"
+            : "No device"}
         </div>
         <button
           className="btn btn--ghost btn--icon"

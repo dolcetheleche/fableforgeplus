@@ -43,13 +43,16 @@ export function DeviceCharacterDetailPage() {
           const tracks = JSON.parse(data.tracksJson) as string[];
           setParsedTracks(
             tracks.map((path, i) => {
-              // The Faba device stores tracks inside `MKI01/K5{slot_index_padded}` as `CP{i+1}.MKI`.
-              // We construct the absolute path to the .MKI file on the device.
-              const trackNum = String(i + 1).padStart(2, "0");
+              // Classic: `MKI01/K5{slot}/CP{i+1}.MKI` (scrambled).
+              // FABA+:   `PLAYER/K5{slot}/{i}.faba` (plain MP3, zero-based).
               const slotPadded = String(data.slotIndex).padStart(3, "0");
+              const trackFile =
+                device.kind === "plus"
+                  ? `PLAYER/K5${slotPadded}/${String(i).padStart(2, "0")}.faba`
+                  : `MKI01/K5${slotPadded}/CP${String(i + 1).padStart(2, "0")}.MKI`;
               let resolvedPath = path;
               if (device.mountpoint) {
-                 resolvedPath = `${device.mountpoint}/MKI01/K5${slotPadded}/CP${trackNum}.MKI`.replace(/\/+/g, '/');
+                 resolvedPath = `${device.mountpoint}/${trackFile}`.replace(/\/+/g, '/');
               } else if (!path.startsWith("/") && !path.match(/^[a-zA-Z]:/)) {
                  // Fallback if no mountpoint but we have some path
                  resolvedPath = `/${path}`;

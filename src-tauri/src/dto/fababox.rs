@@ -54,6 +54,8 @@ pub struct NewTrackDto {
 pub struct DeviceStatusDto {
     pub connected: bool,
     pub mountpoint: Option<String>,
+    /// "classic" or "plus" (FABA+ microSD card); None when disconnected.
+    pub kind: Option<crate::device::layout::DeviceKind>,
 }
 
 #[derive(Serialize, Clone)]

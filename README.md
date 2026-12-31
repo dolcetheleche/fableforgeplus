@@ -5,6 +5,10 @@
 > [!NOTE]
 > This project was formerly known as "freefaba" and has been renamed to FableForge.
 
+> **FableForge Plus fork:** adds support for the **FABA+** microSD card
+> (`PLAYER/K5xxx/00.faba` + `info`) alongside the classic box. See
+> [docs/FABA_PLUS.md](docs/FABA_PLUS.md).
+
 ## ✨ Features
 
 - **Store & Registry**: Browse community collections of audio characters from decentralized registries.

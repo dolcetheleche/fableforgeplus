@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import type { DeviceStatus, SlotInfo, WriteProgress } from "@/stores/device";
+import type { DeviceKind, DeviceStatus, SlotInfo, WriteProgress } from "@/stores/device";
 
 export interface SlotDto {
   index: number;
@@ -12,6 +12,7 @@ export interface SlotDto {
 interface DeviceStatusDto {
   connected: boolean;
   mountpoint: string | null;
+  kind: DeviceKind | null;
 }
 
 interface WriteProgressDto {
@@ -100,6 +101,7 @@ export const deviceService = {
     return {
       connected: status.connected,
       mountpoint: status.mountpoint || undefined,
+      kind: status.kind || undefined,
     };
   },
 
@@ -170,6 +172,7 @@ export const deviceService = {
       callback({
         connected: event.payload.connected,
         mountpoint: event.payload.mountpoint || undefined,
+        kind: event.payload.kind || undefined,
       });
     });
   },

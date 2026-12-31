@@ -1,0 +1,59 @@
+# FABA+ support
+
+FableForge Plus adds support for the **FABA+** (the Wi-Fi model) on top of the
+original FableForge, which only handles the classic box. Everything else works
+as before: registries, OpenFable's "Open in FableForge" link, the local
+library and S3 sync.
+
+## How the FABA+ is different
+
+The FABA+ USB port only charges the box. Its content lives on a **microSD
+card**: you open the box, take the card out and plug it into your Mac. Its
+layout is different from the classic box:
+
+| | Classic box | FABA+ |
+|---|---|---|
+| Detected by | `MKI01/` folder | `PLAYER/` **and** `UI/` folders |
+| Figure folder | `MKI01/K5001/` | `PLAYER/K5001/` |
+| Track files | `CP01.MKI`, `CP02.MKI`… (scrambled) | `00.faba`, `01.faba`… (plain MP3) |
+| Track tags | ID3 title `K5001CP01` | all ID3 tags removed |
+| Extra file | – | `info`: `{"totalTracks":2,"characterDir":"02190530500100"}` |
+| NFC tag text | `02190530500100` | `02190530500100` (same) |
+
+The type is detected automatically, and the sidebar shows **"FABA+ card
+connected"** when a FABA+ card is mounted.
+
+The layout was confirmed on a real FABA+ by inspecting an original card and
+then playing a figure built this way. That figure came from
+[`createFigureFabaPlus.sh`](https://github.com/wansors/myfaba-hacks/blob/main/createFigureFabaPlus.sh),
+plus renaming the tracks to the `00.faba` style used on the card, and an
+NTAG213 tag with the text record `02190530XXXX00`.
+
+## Workflow
+
+1. **Back up the card first**, for example
+   `cp -R "/Volumes/NO NAME" ~/faba-backup-$(date +%F)` in Terminal.
+2. Plug the card into the Mac. FableForge detects it within a couple of seconds.
+3. Create or import a character, then write it to a free slot. Slot *N* becomes
+   folder `PLAYER/K5NNN` and figure ID `5NNN`.
+4. FableForge shows the NFC text to write, `02190530` + `5NNN` + `00`. Write it
+   as a single **Text** record on an NTAG213 tag, with NFC Tools on Android or
+   with OpenFable's QR code / WebNFC page.
+5. Eject the card, put it back in the FABA+ and place the tag on the box.
+
+## Notes and limits
+
+- **Use MP3 files.** On the FABA+, tracks are copied as they are, with their
+  ID3 tags removed. There is no re-encoding. Original cards use 96 kbps /
+  44.1 kHz MP3, and other MP3 bitrates played fine in testing.
+- **Don't reuse IDs of official figures.** The 5001–5500 range used by
+  FableForge doesn't collide with official FABA figures (0001–0999 in the
+  merged registry).
+- **FABA+ and tags:** the myfaba-hacks FAQ reports that the FABA+ can link a
+  tag's serial number to the first figure ID it saw. Rewriting an official tag
+  worked in testing, but use blank NTAG213 tags where you can.
+- FableForge keeps its bookkeeping in `.fableforge.db` (plus `-wal`/`-shm`
+  files) at the card root, the same as on the classic box. The FABA+ ignores
+  these files.
+- The `UI/` folder (system sounds) and existing official `K0xxx` folders are
+  never touched.

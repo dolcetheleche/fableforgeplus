@@ -5,6 +5,7 @@ use rusqlite::Connection;
 use sha2::{Sha256, Digest};
 
 use crate::db::device_db;
+use crate::device::layout::DeviceKind;
 
 /// Result of checking a slot's consistency between DB and filesystem.
 #[derive(Debug, Clone, serde::Serialize)]
@@ -154,9 +155,10 @@ pub fn compute_content_hash(
     format!("{:x}", hasher.finalize())
 }
 
-/// Count .MKI files in a slot directory (excluding placeholders by checking size).
+/// Count finished track files in a slot directory (excluding classic placeholders).
 fn count_mki_files(mountpoint: &Path, slot_index: usize) -> usize {
-    let dir = slot_dir(mountpoint, slot_index);
+    let kind = DeviceKind::of(mountpoint);
+    let dir = kind.slot_dir(mountpoint, slot_index);
     if !dir.is_dir() {
         return 0;
     }
@@ -166,14 +168,11 @@ fn count_mki_files(mountpoint: &Path, slot_index: usize) -> usize {
         .map(|entries| {
             entries
                 .filter_map(|e| e.ok())
+                .filter(|e| kind.parse_track_num(&e.file_name().to_string_lossy()).is_some())
                 .filter(|e| {
-                    let name = e.file_name();
-                    let name = name.to_string_lossy();
-                    name.ends_with(".MKI") && !name.ends_with(".partial")
-                })
-                .filter(|e| {
-                    // Skip placeholder tracks (exactly 18836 bytes, track 01)
-                    let is_placeholder = e.file_name().to_string_lossy() == "CP01.MKI"
+                    // Skip classic placeholder tracks (exactly 18836 bytes, track 01)
+                    let is_placeholder = kind == DeviceKind::Classic
+                        && e.file_name().to_string_lossy() == "CP01.MKI"
                         && e.metadata().map(|m| m.len() == 18836).unwrap_or(false);
                     !is_placeholder
                 })
@@ -209,9 +208,9 @@ pub fn verify_file_size(path: &Path, expected_size: u64) -> bool {
         .unwrap_or(false)
 }
 
-/// Build the slot directory path.
+/// Build the slot directory path for whichever FABA layout is mounted.
 pub fn slot_dir(mountpoint: &Path, slot_index: usize) -> PathBuf {
-    mountpoint.join(format!("MKI01/K5{slot_index:03}"))
+    DeviceKind::of(mountpoint).slot_dir(mountpoint, slot_index)
 }
 
 #[cfg(test)]

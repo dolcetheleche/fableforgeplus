@@ -44,6 +44,7 @@
 **Rust Backend (`src-tauri/src/`):**
 - `mki.rs` — MKI file encoding/decoding using rainbow table scrambling. **Critical: do not modify the rainbow tables or scrambling logic** — they must produce output identical to the original FABA device format.
 - `faba.rs` (to be renamed `device.rs`) — FABA device detection via USB mount point scanning, slot/track listing, track writing.
+- `device/layout.rs` — Classic vs FABA+ (`DeviceKind`): detection, slot folders, track names, `info` file, NFC payload. Use it instead of hard-coding `MKI01/...` paths.
 - `core/error.rs` — Typed error enum with serde serialization for IPC.
 - `dto/` — Data transfer objects for Tauri commands.
 
@@ -138,8 +139,9 @@ pnpm test
 | Term | Meaning |
 |---|---|
 | **MKI** | The scrambled audio file format used by FABA devices. Files have `.MKI` extension. |
-| **Slot** | A numbered directory on the FABA device (1-500) corresponding to a character address. Mapped as `MKI01/K5XXX/`. |
-| **Track** | An individual audio file within a slot, named `CPNN.MKI` (e.g., `CP01.MKI`). |
+| **Slot** | A numbered directory on the FABA device (1-500) corresponding to a character address. Mapped as `MKI01/K5XXX/` (classic) or `PLAYER/K5XXX/` (FABA+). |
+| **Track** | An individual audio file within a slot: `CPNN.MKI` on the classic box (e.g., `CP01.MKI`), `NN.faba` (zero-based, plain MP3) on FABA+. |
+| **DeviceKind** | `Classic` or `Plus`, detected from the card layout. All path/name rules live in `src-tauri/src/device/layout.rs`. See `docs/FABA_PLUS.md`. |
 | **Rainbow Table** | A 4×256 byte substitution table used for MKI scrambling/unscrambling. |
 | **Registry** | A JSON file listing characters in a collection, hosted at a URL. |
 | **Character** | A set of audio tracks with metadata (name, image, etc.) that maps to a physical figurine on the FABA player. |

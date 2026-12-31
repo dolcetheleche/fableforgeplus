@@ -12,6 +12,7 @@ use crate::db::device_db::{
 use crate::db::device_db;
 use crate::device::integrity;
 use crate::dto::fababox::WriteProgressDto;
+use crate::device::layout::{self, DeviceKind};
 use crate::mki;
 
 /// Thread-safe reference to an optional DB connection.
@@ -55,7 +56,8 @@ pub async fn write_character(
         .clone()
         .unwrap_or_else(|| format!("K5{:03}", slot));
 
-    let slot_dir = integrity::slot_dir(mountpoint, slot);
+    let kind = DeviceKind::of(mountpoint);
+    let slot_dir = kind.slot_dir(mountpoint, slot);
     fs::create_dir_all(&slot_dir).map_err(|e| {
         FabaError::Custom(format!("Failed to create slot directory: {}", e))
     })?;
@@ -107,15 +109,15 @@ pub async fn write_character(
     // --- Phase 2: Write tracks with .partial strategy ---
 
     // First, clear old files from the slot (but keep the directory)
-    if let Err(e) = clear_mki_files(&slot_dir) {
+    if let Err(e) = clear_track_files(&slot_dir, kind) {
         rollback_db(db_handle, slot, op_id);
         return Err(FabaError::Custom(format!("Failed to clear slot: {}", e)));
     }
 
     for (i, track_path) in params.track_paths.iter().enumerate() {
         let track_num = i + 1;
-        let final_name = format!("CP{:02}.MKI", track_num);
-        let partial_name = format!("CP{:02}.MKI.partial", track_num);
+        let final_name = kind.track_file_name(track_num);
+        let partial_name = format!("{final_name}.partial");
         let final_path = slot_dir.join(&final_name);
         let partial_path = slot_dir.join(&partial_name);
 
@@ -159,14 +161,18 @@ pub async fn write_character(
             track_path.clone()
         };
 
-        // Encode to .partial file (async — no DB lock held)
-        let encode_result = mki::encode_using_tempfile(
-            &effective_src_path,
-            &partial_path,
-            5000 + slot,
-            track_num,
-        )
-        .await;
+        // Encode to .partial file (async — no DB lock held).
+        // Classic: scramble to .MKI. FABA+: plain MP3 with ID3 tags removed.
+        let encode_result = match kind {
+            DeviceKind::Classic => mki::encode_using_tempfile(
+                &effective_src_path,
+                &partial_path,
+                5000 + slot,
+                track_num,
+            )
+            .await,
+            DeviceKind::Plus => layout::copy_plus_track(&effective_src_path, &partial_path).await,
+        };
 
         // Cleanup temporary download if needed
         if is_remote {
@@ -237,6 +243,16 @@ pub async fn write_character(
         );
     }
 
+    // FABA+: the info file tells the player how many tracks the figure has.
+    // Written last, so an interrupted write never looks like a finished figure.
+    if kind == DeviceKind::Plus {
+        if let Err(e) = layout::write_plus_info(&slot_dir, slot, total_tracks) {
+            let _ = integrity::cleanup_partial_files(mountpoint, slot);
+            rollback_db(db_handle, slot, op_id);
+            return Err(FabaError::Custom(format!("Failed to write info file: {}", e)));
+        }
+    }
+
     // --- Phase 3: Post-write (finalize) ---
     {
         let guard = db_handle.lock().map_err(|_| FabaError::Communication)?;
@@ -273,9 +289,10 @@ pub fn delete_character_from_slot(
     let _ = device_db::update_character_status(conn, slot_index, &CharacterStatus::Deleting);
 
     // Remove files
-    let slot_dir = integrity::slot_dir(mountpoint, slot_index);
+    let kind = DeviceKind::of(mountpoint);
+    let slot_dir = kind.slot_dir(mountpoint, slot_index);
     if slot_dir.is_dir() {
-        clear_mki_files(&slot_dir).map_err(|e| {
+        clear_track_files(&slot_dir, kind).map_err(|e| {
             FabaError::Custom(format!("Failed to clear slot files: {}", e))
         })?;
     }
@@ -303,7 +320,7 @@ fn rollback_db(db_handle: &DbHandle, slot: usize, op_id: i64) {
     }
 }
 
-fn clear_mki_files(dir: &Path) -> std::io::Result<()> {
+fn clear_track_files(dir: &Path, kind: DeviceKind) -> std::io::Result<()> {
     if !dir.is_dir() {
         return Ok(());
     }
@@ -311,7 +328,7 @@ fn clear_mki_files(dir: &Path) -> std::io::Result<()> {
         let entry = entry?;
         let name = entry.file_name();
         let name = name.to_string_lossy();
-        if name.ends_with(".MKI") || name.ends_with(".partial") {
+        if kind.is_managed_file(&name) {
             fs::remove_file(entry.path())?;
         }
     }

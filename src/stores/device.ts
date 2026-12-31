@@ -1,8 +1,12 @@
 import { atom } from "jotai";
 
+/** "classic" = original box (MKI01/), "plus" = FABA+ microSD card (PLAYER/). */
+export type DeviceKind = "classic" | "plus";
+
 export interface DeviceStatus {
   connected: boolean;
   mountpoint?: string;
+  kind?: DeviceKind;
 }
 
 export interface SlotInfo {
