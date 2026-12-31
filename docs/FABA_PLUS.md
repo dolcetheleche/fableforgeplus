@@ -47,7 +47,7 @@ NTAG213 tag with the text record `02190530XXXX00`.
   ID3 tags removed. There is no re-encoding. The original card inspected
   used 96 kbps / 44.1 kHz MP3. Other bitrates have not been tested systematically.
 - **Don't reuse IDs of official figures.** The 5001–5500 range used by
-  FableForge is not used by any figure in the merged fabalicious registry
+  FableForge is not used by any figure in the merged registry in openfableplus
   (its IDs run from 0010 up into the 1000s, plus 9999). Playback of an ID in
   this range on a real FABA+ is not confirmed yet; only 0999 has been tested.
 - **FABA+ and tags:** the myfaba-hacks FAQ reports that the FABA+ can link a
