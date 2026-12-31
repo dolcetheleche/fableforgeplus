@@ -86,9 +86,7 @@ pub async fn write_character(
             content_hash: params.content_hash.clone(),
         };
 
-        device_db::insert_character(conn, &char_params).map_err(|e| {
-            FabaError::Database(format!("Failed to insert character: {}", e))
-        })?;
+        device_db::insert_character(conn, &char_params)?;
 
         let op_params = InsertPendingOpParams {
             slot_index: slot,

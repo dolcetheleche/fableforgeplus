@@ -42,6 +42,8 @@ jobs:
         run: |
           mkdir /Volumes/FABATEST/tmp
           cd src-tauri && TMPDIR=/Volumes/FABATEST/tmp cargo test --lib -- device:: db:: faba::
+          # macOS changes the inode numbers of files on FAT at random, so once isn't enough
+          for _ in $(seq 10); do TMPDIR=/Volumes/FABATEST/tmp cargo test --quiet --lib -- device::writer:: db::; done
           rm -r /Volumes/FABATEST/tmp
 
       - name: Start the app

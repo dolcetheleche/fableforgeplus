@@ -35,8 +35,9 @@ impl FabaError {
 
 impl From<rusqlite::Error> for FabaError {
     fn from(e: rusqlite::Error) -> Self {
-        match e.sqlite_error_code() {
-            Some(rusqlite::ErrorCode::ReadOnly) => FabaError::WriteProtected,
+        // Only the plain code: its extended variants have other causes, such as a moved file
+        match e.sqlite_error().map(|e| e.extended_code) {
+            Some(rusqlite::ffi::SQLITE_READONLY) => FabaError::WriteProtected,
             _ => FabaError::Database(e.to_string()),
         }
     }

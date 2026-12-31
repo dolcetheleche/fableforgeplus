@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use rusqlite::{params, Connection, Result as SqliteResult};
+use rusqlite::{params, Connection, OpenFlags, Result as SqliteResult};
 use serde::{Deserialize, Serialize};
 
 const DB_FILENAME: &str = ".fableforge.db";
@@ -135,29 +135,56 @@ pub struct InsertPendingOpParams {
 
 /// Open (or create) the device database at the given mountpoint.
 /// Returns a connection to `.fableforge.db` in the mountpoint root.
+///
+/// On a write-protected card the entries can still be read.
 pub fn open_device_db(mountpoint: &Path) -> SqliteResult<Connection> {
     let db_path = mountpoint.join(DB_FILENAME);
-    let conn = Connection::open(&db_path)?;
+    let opened = Connection::open(&db_path).and_then(|conn| {
+        store_changes_at_once(&conn)?;
+        init_schema(&conn)?;
+        Ok(conn)
+    });
+    match opened {
+        Err(_) if is_write_protected(&db_path) => open_protected_db(&db_path),
+        result => result,
+    }
+}
 
-    use_single_file(&conn)?;
-    init_schema(&conn)?;
+fn is_write_protected(db_path: &Path) -> bool {
+    let file = std::fs::OpenOptions::new().append(true).create(true).open(db_path);
+    file.is_err_and(|e| e.kind() == std::io::ErrorKind::ReadOnlyFilesystem)
+}
 
-    Ok(conn)
+/// Open a database without changing anything next to it. Every failure is
+/// reported as "read-only", as this is only used on write-protected cards.
+fn open_protected_db(db_path: &Path) -> SqliteResult<Connection> {
+    let path = db_path.to_string_lossy().replace('%', "%25").replace('?', "%3f").replace('#', "%23");
+    Connection::open_with_flags(
+        format!("file:{path}?immutable=1"),
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI,
+    )
+    .map_err(|_| {
+        rusqlite::Error::SqliteFailure(rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_READONLY), None)
+    })
 }
 
 /// Initialize schema on an already-open connection (for testing with in-memory DBs).
 pub fn open_device_db_conn(conn: &Connection) -> SqliteResult<()> {
-    use_single_file(conn)?;
+    store_changes_at_once(conn)?;
     init_schema(conn)
 }
 
-/// Keep every committed change in `.fableforge.db` itself.
+/// Move every committed change into `.fableforge.db` right away.
 ///
-/// In WAL mode changes wait in a separate `-wal` file until the database is
+/// By default they wait in the separate `-wal` file until the database is
 /// closed. Cards get pulled out without that happening, and the entries were lost.
-/// This also converts databases written by earlier versions.
-fn use_single_file(conn: &Connection) -> SqliteResult<()> {
-    conn.pragma_update(None, "journal_mode", "delete")
+///
+/// Not solved with a rollback journal (`journal_mode=delete`): SQLite then
+/// refuses to write when the file's inode number changes, and macOS changes
+/// those at random on FAT cards.
+fn store_changes_at_once(conn: &Connection) -> SqliteResult<()> {
+    conn.pragma_update(None, "journal_mode", "wal")?;
+    conn.pragma_update(None, "wal_autocheckpoint", 1)
 }
 
 fn init_schema(conn: &Connection) -> SqliteResult<()> {
@@ -524,6 +551,37 @@ mod tests {
         let reopened = open_device_db(pulled.path()).unwrap();
         assert_eq!(get_all_characters(&reopened).unwrap().len(), 1);
         drop(conn);
+    }
+
+    #[test]
+    fn writes_after_the_inode_number_changed() {
+        let card = tempfile::tempdir().unwrap();
+        let conn = open_device_db(card.path()).unwrap();
+        insert_character(&conn, &test_insert_params()).unwrap();
+
+        // Same content under a new inode number, as macOS does on FAT cards
+        let (db, copy) = (card.path().join(DB_FILENAME), card.path().join("copy"));
+        std::fs::copy(&db, &copy).unwrap();
+        std::fs::rename(&copy, &db).unwrap();
+
+        delete_character(&conn, 42).unwrap();
+        assert!(get_character_by_slot(&conn, 42).unwrap().is_none());
+    }
+
+    #[test]
+    fn reads_a_write_protected_card() {
+        use crate::core::error::FabaError;
+
+        let card = tempfile::tempdir().unwrap();
+        let db_path = card.path().join(DB_FILENAME);
+        let missing = open_protected_db(&db_path).unwrap_err();
+        assert!(matches!(FabaError::from(missing), FabaError::WriteProtected));
+
+        insert_character(&open_device_db(card.path()).unwrap(), &test_insert_params()).unwrap();
+        let conn = open_protected_db(&db_path).unwrap();
+        assert_eq!(get_all_characters(&conn).unwrap().len(), 1);
+        let refused = delete_character(&conn, 42).unwrap_err();
+        assert!(matches!(FabaError::from(refused), FabaError::WriteProtected));
     }
 
     #[test]
