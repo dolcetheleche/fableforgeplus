@@ -1,0 +1,185 @@
+name: 'FableForge Plus: universal macOS DMG'
+
+# Watches upstream fableworld/fableforge for new release tags (X.Y.Z).
+# For every new tag it:
+#   1. merges that tag into the `faba-plus` branch (FABA+ support),
+#   2. builds a universal (Apple Silicon + Intel) macOS DMG,
+#   3. publishes it as release `X.Y.Z-plus` on this fork.
+# If the merge conflicts, it opens an issue instead of building.
+
+on:
+  schedule:
+    - cron: '17 4 * * *' # daily
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Upstream tag to build (empty = latest)'
+        required: false
+      force:
+        description: 'Rebuild even if the release already exists'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: plus-release
+  cancel-in-progress: false
+
+env:
+  UPSTREAM: https://github.com/fableworld/fableforge.git
+  PLUS_BRANCH: faba-plus
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.pick.outputs.tag }}
+      build: ${{ steps.pick.outputs.build }}
+    steps:
+      - name: pick upstream tag
+        id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_TAG: ${{ inputs.tag }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          set -euo pipefail
+          if [ -n "${INPUT_TAG:-}" ]; then
+            TAG="$INPUT_TAG"
+          else
+            TAG=$(git ls-remote --tags --refs "$UPSTREAM" \
+              | sed 's#.*refs/tags/##' \
+              | grep -E '^v?[0-9]+\.[0-9]+\.[0-9]+$' \
+              | sort -V | tail -1)
+          fi
+          echo "Upstream tag: $TAG"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          if [ "${FORCE:-false}" != "true" ] && gh release view "${TAG}-plus" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release ${TAG}-plus already exists, nothing to do."
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  merge:
+    needs: check
+    if: needs.check.outputs.build == 'true'
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.merge.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.PLUS_BRANCH }}
+          fetch-depth: 0
+          # GITHUB_TOKEN may not push changes to .github/workflows. If an upstream
+          # release touches them, add a fine-grained token (Contents + Workflows:
+          # read/write on this repo) as secret PLUS_PUSH_TOKEN.
+          token: ${{ secrets.PLUS_PUSH_TOKEN || github.token }}
+
+      - name: merge upstream tag into faba-plus
+        id: merge
+        env:
+          TAG: ${{ needs.check.outputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch --no-tags "$UPSTREAM" "refs/tags/$TAG:refs/upstream-tags/$TAG"
+          if git merge --no-edit -m "chore: merge upstream $TAG" "refs/upstream-tags/$TAG"; then
+            git push origin "HEAD:$PLUS_BRANCH"
+            echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          else
+            git diff --name-only --diff-filter=U > conflicts.txt
+            git merge --abort
+            {
+              echo "Upstream released \`$TAG\`, but merging it into \`$PLUS_BRANCH\` conflicts in:"
+              echo
+              sed 's/^/- `/; s/$/`/' conflicts.txt
+              echo
+              echo "Resolve the merge locally, push \`$PLUS_BRANCH\`, then re-run this workflow with tag \`$TAG\` and *force* on."
+            } > body.md
+            gh issue create -R "$GITHUB_REPOSITORY" --title "Upstream $TAG: merge conflict" --body-file body.md
+            exit 1
+          fi
+
+      - name: Rust tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libasound2-dev
+          mkdir -p dist && touch dist/index.html
+          cd src-tauri && cargo test --lib
+
+  build-macos:
+    needs: [check, merge]
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.merge.outputs.sha }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - name: install frontend dependencies
+        run: pnpm install
+
+      - name: build universal DMG
+        # signingIdentity "-" = ad-hoc signature (no Apple developer account needed)
+        run: >
+          pnpm tauri build
+          --target universal-apple-darwin
+          --bundles dmg
+          --config '{"bundle":{"macOS":{"signingIdentity":"-"}}}'
+
+      - name: rename DMG
+        id: dmg
+        env:
+          TAG: ${{ needs.check.outputs.tag }}
+        run: |
+          set -euo pipefail
+          SRC=$(ls src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg | head -1)
+          OUT="FableForge-Plus-${TAG#v}-universal.dmg"
+          cp "$SRC" "$OUT"
+          shasum -a 256 "$OUT" > "$OUT.sha256"
+          echo "file=$OUT" >> "$GITHUB_OUTPUT"
+
+      - name: publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.check.outputs.tag }}
+          SHA: ${{ needs.merge.outputs.sha }}
+          FILE: ${{ steps.dmg.outputs.file }}
+        run: |
+          set -euo pipefail
+          cat > notes.md <<EOF
+          FableForge **$TAG** from [fableworld/fableforge](https://github.com/fableworld/fableforge/releases/tag/$TAG) with **FABA+ microSD card support** ([docs](https://github.com/$GITHUB_REPOSITORY/blob/$SHA/docs/FABA_PLUS.md)).
+
+          **Download:** \`$FILE\` (universal: Apple Silicon and Intel Macs).
+
+          The app isn't notarized by Apple. After dragging it to Applications, run once in Terminal:
+
+          \`\`\`
+          xattr -dr com.apple.quarantine /Applications/FableForge.app
+          \`\`\`
+          EOF
+          gh release delete "${TAG}-plus" -R "$GITHUB_REPOSITORY" --yes --cleanup-tag 2>/dev/null || true
+          gh release create "${TAG}-plus" "$FILE" "$FILE.sha256" \
+            -R "$GITHUB_REPOSITORY" \
+            --target "$SHA" \
+            --title "FableForge Plus ${TAG}" \
+            --notes-file notes.md \
+            --latest
