@@ -1,0 +1,61 @@
+name: macOS start test
+
+# Builds the app and starts it next to a fake FABA+ card (a FAT32 disk image
+# with PLAYER/ and UI/). Fails if no window appears or the card isn't opened.
+on:
+  push:
+    branches: [faba-plus]
+    paths: ['src/**', 'src-tauri/**', '.github/workflows/macos-smoke.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  start:
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: lts/*
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Build
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+          cd src-tauri && cargo build
+
+      - name: Create a fake FABA+ card
+        run: |
+          hdiutil create -size 64m -fs MS-DOS -volname FABATEST card.dmg
+          hdiutil attach card.dmg
+          mkdir -p /Volumes/FABATEST/PLAYER /Volumes/FABATEST/UI
+          mount | grep FABATEST
+
+      - name: Start the app
+        run: |
+          cat > windows.swift <<'SWIFT'
+          import CoreGraphics
+          let all = CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as! [[String: Any]]
+          let mine = all.filter { ($0["kCGWindowOwnerName"] as? String) == "FableForge" && ($0["kCGWindowLayer"] as? Int) == 0 }
+          print(mine.count)
+          SWIFT
+          BIN=$(find src-tauri/target/debug -maxdepth 1 -type f -perm +111 -iname fableforge | head -1)
+          "$BIN" > app.log 2>&1 &
+          PID=$!
+          sleep 25
+          if ! kill -0 "$PID"; then echo "::error::The app quit"; cat app.log; exit 1; fi
+          sample "$PID" 2 -file sample.txt > /dev/null
+          WINDOWS=$(swift windows.swift)
+          echo "windows: $WINDOWS"
+          ls -la /Volumes/FABATEST
+          cat app.log
+          sed -n '1,60p' sample.txt | cut -c1-180
+          [ "$WINDOWS" -gt 0 ] || { echo "::error::No window appeared"; exit 1; }
+          [ -f /Volumes/FABATEST/.fableforge.db ] || { echo "::error::The card was not opened"; exit 1; }

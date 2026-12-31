@@ -4,7 +4,6 @@ use std::path::{Path, PathBuf};
 use anyhow::bail;
 
 use lazy_static::lazy_static;
-use mountpoints::mountpaths;
 use regex::Regex;
 
 use crate::device::layout::{self, DeviceKind};
@@ -40,8 +39,7 @@ impl FabaBox {
         // let devices = usb_enumeration::enumerate(Some(58807), Some(2065));
 
         // Classic boxes expose MKI01/, FABA+ microSD cards expose PLAYER/ + UI/.
-        mountpaths()
-            .unwrap_or_default()
+        candidate_mounts()
             .into_iter()
             .find_map(|base| DeviceKind::detect(&base).map(|kind| Self { mountpoint: base, kind }))
     }
@@ -183,6 +181,30 @@ impl FabaBox {
     }
 }
 
+/// Mounted volumes that could be a FABA.
+///
+/// Network volumes are left out on macOS: a device is always a local drive, and
+/// checking an unreachable share every two seconds blocks for a long time.
+#[cfg(target_os = "macos")]
+fn candidate_mounts() -> Vec<PathBuf> {
+    mountpoints::mountinfos()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|m| !m.format.as_deref().is_some_and(is_network_fs))
+        .map(|m| m.path)
+        .collect()
+}
+
+#[cfg(not(target_os = "macos"))]
+fn candidate_mounts() -> Vec<PathBuf> {
+    mountpoints::mountpaths().unwrap_or_default()
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn is_network_fs(format: &str) -> bool {
+    matches!(format, "smbfs" | "nfs" | "afpfs" | "webdav" | "ftp" | "autofs")
+}
+
 pub struct FabaSlot {
     pub index: usize,
     pub name: Option<String>,
@@ -208,6 +230,15 @@ mod test {
 
         let caps = TRACK_FILENAME_REGEX.captures("CP05.MKI").unwrap();
         assert_eq!(&caps[1], "05");
+    }
+
+    #[test]
+    fn test_network_volumes_are_skipped() {
+        assert!(is_network_fs("smbfs"));
+        assert!(is_network_fs("nfs"));
+        // Formats a FABA card or box can have
+        assert!(!is_network_fs("msdos"));
+        assert!(!is_network_fs("exfat"));
     }
 
     #[test]

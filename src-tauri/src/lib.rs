@@ -832,16 +832,15 @@ async fn s3_sync_all(
 
 // --- Device Polling ---
 
+/// Watches for the device on a background thread, starting right away.
+///
+/// Looking at drives can block (sleeping disks, macOS permission prompts), so
+/// it must never happen on the main thread: the window would not appear.
 fn start_device_polling(app: AppHandle, faba_state: FabaState, db_state: DeviceDbState) {
     std::thread::spawn(move || {
-        let mut was_connected = {
-            let guard = faba_state.lock().unwrap();
-            guard.is_some()
-        };
+        let mut was_connected = false;
 
         loop {
-            std::thread::sleep(std::time::Duration::from_secs(2));
-
             let new_faba = FabaBox::detect();
             let is_connected = new_faba.is_some();
 
@@ -880,6 +879,8 @@ fn start_device_polling(app: AppHandle, faba_state: FabaState, db_state: DeviceD
                 });
                 was_connected = is_connected;
             }
+
+            std::thread::sleep(std::time::Duration::from_secs(2));
         }
     });
 }
@@ -900,24 +901,9 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_store::Builder::default().build())
         .setup(|app| {
-            let faba = FabaBox::detect();
-
-            let db_conn = faba.as_ref().and_then(|f| {
-                let mp = f.mountpoint_path();
-                match device_db::open_device_db(&mp) {
-                    Ok(conn) => {
-                        tracing::info!("Device DB opened at startup: {:?}", mp);
-                        Some(conn)
-                    }
-                    Err(e) => {
-                        tracing::error!("Failed to open device DB at startup: {}", e);
-                        None
-                    }
-                }
-            });
-
-            let faba_state: FabaState = Arc::new(Mutex::new(faba));
-            let db_state: DeviceDbState = Arc::new(Mutex::new(db_conn));
+            // Filled in by start_device_polling once a device is found.
+            let faba_state: FabaState = Arc::new(Mutex::new(None));
+            let db_state: DeviceDbState = Arc::new(Mutex::new(None));
 
             app.manage(faba_state.clone());
             app.manage(db_state.clone());
