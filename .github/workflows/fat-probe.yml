@@ -1,0 +1,19 @@
+name: FAT probe
+on:
+  push:
+    branches: [debug-startup]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: macos-15-intel
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - run: cargo build --manifest-path fat-probe/Cargo.toml
+      - run: |
+          sw_vers
+          hdiutil create -size 64m -fs MS-DOS -volname FABATEST card.dmg
+          hdiutil attach card.dmg
+          mount | grep FABATEST
+          fat-probe/target/debug/fat-probe /Volumes/FABATEST
