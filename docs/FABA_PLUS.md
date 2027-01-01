@@ -73,6 +73,56 @@ NTAG213 tag with the text record `02190530XXXX00`.
 - The `UI/` folder (system sounds) and existing official `K0xxx` folders are
   never touched.
 
+## Backup to your own server
+
+Under **Settings > Backup**, FableForge saves all collections with their audio and
+covers to an S3 server at home. It runs at the start, a few seconds after an edit, and
+every 10 minutes. The sidebar shows the time of the last backup, or that it failed.
+
+- Only new or changed files are uploaded, each with a checksum.
+- Every change to the library becomes a **version**. Nothing on the server is deleted or
+  overwritten, so the bucket only grows.
+- **Restore…** puts the collections of a version back. Collections that are not in it
+  stay, existing files are not replaced, and the current state is backed up first.
+- The keys are stored in the system keychain. With this ad-hoc signed app, macOS may ask
+  for access again after an update.
+- The first time, macOS asks whether FableForge may find devices on your local network.
+  Allow it (or see **System Settings > Privacy & Security > Local Network**).
+- It is meant for one computer. Two computers can restore each other's versions, but
+  nothing is merged automatically.
+
+### Server: VersityGW in Proxmox
+
+In the Proxmox node's **Shell**:
+
+```bash
+var_versitygw_webgui=y bash -c "$(curl -fsSL https://raw.githubusercontent.com/community-scripts/ProxmoxVE/main/ct/versitygw.sh)"
+```
+
+In the new container's **Console**, create the bucket and show the keys:
+
+```bash
+mkdir /opt/versitygw-data/fableforge
+grep '^ROOT_' /etc/versitygw.d/gateway.conf
+```
+
+In FableForge, enter `http://<container address>:7070`, bucket `fableforge`, region
+`us-east-1` and the two keys. Give the container a fixed address, and restart
+`versitygw@gateway` if the address changes. Keep it on your home network, and include
+the container in your Proxmox backups.
+
+Other S3 servers work too; the tests were also run against Garage (region `garage`).
+
+### Testing against a server
+
+With an **empty** bucket, in a **terminal** in `src-tauri`:
+
+```bash
+S3_TEST_ENDPOINT=http://127.0.0.1:7070 S3_TEST_REGION=us-east-1 S3_TEST_BUCKET=fableforge \
+S3_TEST_ACCESS_KEY=… S3_TEST_SECRET_KEY=… \
+cargo test --lib s3::backup -- --include-ignored --test-threads 1
+```
+
 ## Releases (universal macOS DMG)
 
 `.github/workflows/plus-release.yml` (on `main`) checks

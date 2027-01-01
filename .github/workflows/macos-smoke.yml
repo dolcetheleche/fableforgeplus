@@ -32,6 +32,19 @@ jobs:
           pnpm build
           cd src-tauri && cargo build
 
+      - name: Test the backup with the keychain and a real server
+        run: |
+          curl -fsSLo vgw.tgz https://github.com/versity/versitygw/releases/download/v1.8.0/versitygw_v1.8.0_Darwin_x86_64.tar.gz
+          echo "104bd978e80ef0173554cfd8630ccc5bac24b00da440510b60365a3b6b6ab134  vgw.tgz" | shasum -a 256 -c
+          tar -xzf vgw.tgz
+          mkdir -p s3data/fableforge
+          export S3_TEST_ENDPOINT=http://127.0.0.1:17070 S3_TEST_REGION=us-east-1 S3_TEST_BUCKET=fableforge
+          export S3_TEST_ACCESS_KEY=AKTESTTESTTESTTEST12 S3_TEST_SECRET_KEY=$(openssl rand -hex 20)
+          ROOT_ACCESS_KEY_ID=$S3_TEST_ACCESS_KEY ROOT_SECRET_ACCESS_KEY=$S3_TEST_SECRET_KEY VGW_PORT=:17070 \
+            versitygw_v1.8.0_Darwin_x86_64/versitygw posix "$PWD/s3data" > s3.log 2>&1 &
+          sleep 3
+          cd src-tauri && cargo test --lib -- --include-ignored --test-threads 1 s3::backup s3::credentials
+
       - name: Create a fake FABA+ card
         run: |
           hdiutil create -size 64m -fs MS-DOS -volname FABATEST card.dmg

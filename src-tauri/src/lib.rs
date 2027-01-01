@@ -524,6 +524,66 @@ async fn run_diagnostic(app: AppHandle) -> Result<DiagnosticResultDto, FabaError
     })
 }
 
+// --- Library backup ---
+
+fn backup_client(target: &s3::backup::BackupTarget) -> Result<aws_sdk_s3::Client, FabaError> {
+    let (access_key, secret_key) = s3::credentials::get_backup_keys()?;
+    target.client(&access_key, &secret_key)
+}
+
+fn backup_progress(app: &AppHandle) -> impl Fn(usize, usize) {
+    let app = app.clone();
+    move |current, total| {
+        let _ = app.emit("backup-progress", serde_json::json!({ "current": current, "total": total }));
+    }
+}
+
+/// Check the connection, and keep the keys only if it works.
+#[tauri::command]
+async fn backup_connect(
+    target: s3::backup::BackupTarget,
+    access_key: String,
+    secret_key: String,
+) -> Result<(), FabaError> {
+    let client = target.client(&access_key, &secret_key)?;
+    s3::backup::test(&client, &target).await?;
+    s3::credentials::set_backup_keys(&access_key, &secret_key)
+}
+
+#[tauri::command]
+fn backup_disconnect() {
+    s3::credentials::delete_backup_keys();
+}
+
+#[tauri::command]
+async fn backup_run(
+    app: AppHandle,
+    target: s3::backup::BackupTarget,
+    data: serde_json::Value,
+) -> Result<s3::backup::BackupReport, FabaError> {
+    s3::backup::run(&backup_client(&target)?, &target, data, backup_progress(&app)).await
+}
+
+#[tauri::command]
+async fn backup_versions(
+    target: s3::backup::BackupTarget,
+) -> Result<Vec<s3::backup::VersionInfo>, FabaError> {
+    s3::backup::versions(&backup_client(&target)?, &target).await
+}
+
+/// Bring back the files of a version. Returns its collections for the app to store.
+#[tauri::command]
+async fn backup_restore(
+    app: AppHandle,
+    target: s3::backup::BackupTarget,
+    key: String,
+) -> Result<serde_json::Value, FabaError> {
+    let collections_dir =
+        app.path().app_data_dir().map_err(|_| FabaError::Communication)?.join("collections");
+    let client = backup_client(&target)?;
+    s3::backup::restore(&client, &target, &key, &collections_dir, backup_progress(&app)).await
+}
+
 // --- S3 Commands ---
 
 #[tauri::command]
@@ -997,6 +1057,11 @@ pub fn run() {
             process_and_save_image,
             get_system_info,
             run_diagnostic,
+            backup_connect,
+            backup_disconnect,
+            backup_run,
+            backup_versions,
+            backup_restore,
             s3_save_config,
             s3_get_configs,
             s3_delete_config,

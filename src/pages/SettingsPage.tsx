@@ -14,6 +14,7 @@ import { s3Service } from "@/services/s3";
 import { useBufferAnalytics, checkSystemHealth, type SystemInfo } from "@/lib/status";
 import { AddRegistryDialog } from "@/components/AddRegistryDialog";
 import { S3ConfigDialog } from "@/components/S3ConfigDialog";
+import { BackupSettings } from "@/components/BackupSettings";
 import { OpenFableSettings } from "@/components/OpenFableSettings";
 import { getCollections } from "@/lib/store";
 import { invoke } from "@tauri-apps/api/core";
@@ -249,6 +250,7 @@ export function SettingsPage() {
           </section>
 
           <OpenFableSettings />
+          <BackupSettings />
 
           {/* Appearance */}
           <section className="card">

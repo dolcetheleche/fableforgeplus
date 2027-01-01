@@ -16,6 +16,7 @@ import { ToastProvider } from "@/components/ToastProvider";
 import { RecoveryDialog } from "@/components/RecoveryDialog";
 import { CardSyncBanner } from "@/components/CardSyncBanner";
 import { DeepLinkResolver } from "@/components/DeepLinkResolver";
+import { useBackup } from "@/hooks/useBackup";
 import { useCardSync } from "@/hooks/useCardSync";
 import { useDeepLinkListener } from "@/hooks/useDeepLinkListener";
 import { deviceService, type PendingOperation } from "@/services/device";
@@ -37,6 +38,7 @@ export function App() {
   useDeepLinkListener();
 
   const syncCard = useCardSync();
+  useBackup();
 
   // Recovery & Device detection
   useEffect(() => {

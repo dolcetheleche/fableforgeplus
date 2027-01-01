@@ -61,3 +61,57 @@ pub fn delete_credentials(config_id: &str) -> Result<(), FabaError> {
     }
     Ok(())
 }
+
+const BACKUP_ENTRY: &str = "library-backup";
+
+/// Keys of the backup, kept after the first use so that macOS asks only once.
+static BACKUP_KEYS: std::sync::Mutex<Option<(String, String)>> = std::sync::Mutex::new(None);
+
+/// Store the keys of the library backup. One entry for both, so that macOS
+/// asks for permission once and not twice.
+pub fn set_backup_keys(access_key: &str, secret_key: &str) -> Result<(), FabaError> {
+    Entry::new(SERVICE_NAME, BACKUP_ENTRY)
+        .and_then(|entry| entry.set_password(&format!("{access_key}\n{secret_key}")))
+        .map_err(|e| FabaError::Credential(format!("The keys could not be saved: {e}")))?;
+    *BACKUP_KEYS.lock().unwrap_or_else(|e| e.into_inner()) =
+        Some((access_key.into(), secret_key.into()));
+    Ok(())
+}
+
+pub fn get_backup_keys() -> Result<(String, String), FabaError> {
+    let mut known = BACKUP_KEYS.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(keys) = known.as_ref() {
+        return Ok(keys.clone());
+    }
+    let stored = Entry::new(SERVICE_NAME, BACKUP_ENTRY)
+        .and_then(|entry| entry.get_password())
+        .map_err(|e| FabaError::Credential(format!("The keys of the backup could not be read: {e}")))?;
+    let (access_key, secret_key) = stored
+        .split_once('\n')
+        .ok_or_else(|| FabaError::Credential("The keys of the backup are damaged.".into()))?;
+    Ok(known.insert((access_key.into(), secret_key.into())).clone())
+}
+
+pub fn delete_backup_keys() {
+    if let Ok(entry) = Entry::new(SERVICE_NAME, BACKUP_ENTRY) {
+        let _ = entry.delete_credential();
+    }
+    *BACKUP_KEYS.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Writes to the real keychain, so it only runs on request.
+    #[test]
+    #[ignore = "uses the system keychain"]
+    fn keys_are_really_stored() {
+        set_backup_keys("access", "secret").unwrap();
+        // Forget the copy in memory, the next read has to come from the keychain
+        *BACKUP_KEYS.lock().unwrap() = None;
+        assert_eq!(get_backup_keys().unwrap(), ("access".into(), "secret".into()));
+        delete_backup_keys();
+        assert!(get_backup_keys().is_err());
+    }
+}

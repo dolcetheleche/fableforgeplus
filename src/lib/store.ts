@@ -1,5 +1,6 @@
 import { load } from "@tauri-apps/plugin-store";
 import type { Character, Collection, StoredRegistry, RegistryMeta } from "./schemas";
+import type { BackupTarget } from "@/stores/backup";
 
 const STORE_PATH = "fableforge-data.json";
 
@@ -137,4 +138,53 @@ export async function getCardSlots(): Promise<Record<string, number>> {
 export async function setCardSlot(characterId: string, slot: number): Promise<void> {
   const store = await getStore();
   await store.set("card_slots", { ...(await getCardSlots()), [characterId]: slot });
+}
+
+// --- Library backup ---
+
+/** What a backup contains, besides the audio and pictures. */
+export interface LibraryData {
+  collections: Collection[];
+  card_slots: Record<string, number>;
+}
+
+export async function getLibraryData(): Promise<LibraryData> {
+  return { collections: await getCollections(), card_slots: await getCardSlots() };
+}
+
+/**
+ * Put the collections of a backup back. Replaces those that still exist, adds
+ * the others, and keeps collections that are not in the backup.
+ */
+export async function mergeLibraryData(data: LibraryData): Promise<void> {
+  const store = await getStore();
+  const collections = new Map((await getCollections()).map((c) => [c.id, c]));
+  for (const collection of data.collections ?? []) collections.set(collection.id, collection);
+  await store.set("collections", [...collections.values()]);
+  await store.set("card_slots", { ...(await getCardSlots()), ...data.card_slots });
+}
+
+export async function getBackupTarget(): Promise<BackupTarget | null> {
+  const store = await getStore();
+  return (await store.get<BackupTarget>("backup_target")) ?? null;
+}
+
+export async function setBackupTarget(target: BackupTarget | null): Promise<void> {
+  const store = await getStore();
+  if (target) {
+    await store.set("backup_target", target);
+  } else {
+    await store.delete("backup_target");
+    await store.delete("last_backup");
+  }
+}
+
+export async function getLastBackup(): Promise<number | null> {
+  const store = await getStore();
+  return (await store.get<number>("last_backup")) ?? null;
+}
+
+export async function setLastBackup(time: number): Promise<void> {
+  const store = await getStore();
+  await store.set("last_backup", time);
 }

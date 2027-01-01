@@ -14,6 +14,7 @@ import {
 import { deviceStatusAtom } from "@/stores/device";
 import { themeAtom, toggleThemeAtom } from "@/stores/theme";
 import { deviceService } from "@/services/device";
+import { BackupStatus } from "@/components/BackupStatus";
 import { useBufferAnalytics } from "@/lib/status";
 
 export function Sidebar() {
@@ -113,6 +114,7 @@ export function Sidebar() {
               : "Device connected"
             : "No device"}
         </div>
+        <BackupStatus />
         <button
           className="btn btn--ghost btn--icon"
           onClick={toggleTheme}
