@@ -32,6 +32,14 @@ export const CharacterSchema = z.object({
   // FableForge extensions
   tracks: z.array(TrackSchema).optional().default([]),
   device_address: z.number().int().min(0).max(499).optional(),
+  // Catalogue details. A registry using these names for something else keeps
+  // its characters: the odd value is just dropped.
+  language: z.string().optional().catch(undefined),
+  type: z.string().optional().catch(undefined),
+  collection: z.string().optional().catch(undefined),
+  duration: z.string().optional().catch(undefined),
+  age: z.string().optional().catch(undefined),
+  track_count: z.number().int().positive().optional().catch(undefined),
 });
 
 // --- Registry ---

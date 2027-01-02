@@ -26,9 +26,8 @@ describe('SearchBar Component', () => {
             </Provider>
         );
 
-        expect(screen.getByPlaceholderText('Search characters...')).toBeInTheDocument();
-        expect(screen.getByTitle('Sort by name')).toBeInTheDocument();
-        expect(screen.getByTitle('Sort by date')).toBeInTheDocument();
+        expect(screen.getByPlaceholderText('Search by name, code or collection...')).toBeInTheDocument();
+        expect(screen.getByRole('group', { name: 'Sort' })).toBeInTheDocument();
     });
 
     it('updates search query on input', async () => {
@@ -40,14 +39,14 @@ describe('SearchBar Component', () => {
             </Provider>
         );
 
-        const input = screen.getByPlaceholderText('Search characters...');
+        const input = screen.getByPlaceholderText('Search by name, code or collection...');
         await user.type(input, 'test query');
 
         expect(input).toHaveValue('test query');
         expect(screen.getByTestId('query-value')).toHaveTextContent('test query');
     });
 
-    it('toggles name sorting order when clicking name sort button', async () => {
+    it('sorts with the chips, by code unless chosen otherwise', async () => {
         const user = userEvent.setup();
         render(
             <Provider>
@@ -56,33 +55,10 @@ describe('SearchBar Component', () => {
             </Provider>
         );
 
-        // Default is name-asc
-        expect(screen.getByTestId('sort-value')).toHaveTextContent('name-asc');
-
-        const nameSortBtn = screen.getByTitle('Sort by name');
-        await user.click(nameSortBtn);
-
+        expect(screen.getByTestId('sort-value')).toHaveTextContent('code');
+        await user.click(screen.getByRole('button', { name: 'Z → A' }));
         expect(screen.getByTestId('sort-value')).toHaveTextContent('name-desc');
-
-        await user.click(nameSortBtn);
-        expect(screen.getByTestId('sort-value')).toHaveTextContent('name-asc');
-    });
-
-    it('toggles date sorting order when clicking date sort button', async () => {
-        const user = userEvent.setup();
-        render(
-            <Provider>
-                <SearchBar />
-                <StateObserver />
-            </Provider>
-        );
-
-        const dateSortBtn = screen.getByTitle('Sort by date');
-        await user.click(dateSortBtn);
-
+        await user.click(screen.getByRole('button', { name: 'Newest' }));
         expect(screen.getByTestId('sort-value')).toHaveTextContent('date-desc');
-
-        await user.click(dateSortBtn);
-        expect(screen.getByTestId('sort-value')).toHaveTextContent('date-asc');
     });
 });

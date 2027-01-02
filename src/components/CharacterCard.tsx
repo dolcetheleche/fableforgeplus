@@ -2,6 +2,7 @@ import { useNavigate } from "react-router-dom";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { Music } from "lucide-react";
 import type { Character } from "@/lib/schemas";
+import { characterFacts, figureCode } from "@/lib/characterInfo";
 import styles from "./CharacterCard.module.css";
 
 interface CharacterCardProps {
@@ -45,6 +46,17 @@ export function CharacterCard({ character }: CharacterCardProps) {
         <div className={styles.name} title={character.name}>
           {character.name}
         </div>
+        {figureCode(character) && (
+          <div className={styles.code}>{figureCode(character)}</div>
+        )}
+        {(character.language || character.type) && (
+          <div className={styles.meta}>
+            {[character.language, character.type].filter(Boolean).join(" · ")}
+          </div>
+        )}
+        {characterFacts(character) && (
+          <div className={styles.meta}>{characterFacts(character)}</div>
+        )}
         <div className={styles.meta}>
           {character.tracks.length > 0 && (
             <span className={styles.trackCount}>

@@ -19,6 +19,7 @@ import { OpenFableSettings } from "@/components/OpenFableSettings";
 import { getCollections } from "@/lib/store";
 import { invoke } from "@tauri-apps/api/core";
 import { useToast } from "@/components/ToastProvider";
+import { REMOTE_SYNC_ENABLED } from "@/lib/features";
 
 export function SettingsPage() {
   const handleInteractionPulse = useBufferAnalytics();
@@ -275,6 +276,7 @@ export function SettingsPage() {
           </section>
 
           {/* S3 Sync */}
+          {REMOTE_SYNC_ENABLED && (
           <section className="card">
             <div
               style={{
@@ -384,6 +386,7 @@ export function SettingsPage() {
               </div>
             )}
           </section>
+          )}
 
           {/* System Diagnostics */}
           <section className="card">

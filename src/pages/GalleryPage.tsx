@@ -89,7 +89,7 @@ export function GalleryPage() {
               <div className="empty-state" style={{ paddingTop: "var(--space-10)" }}>
                 <h2 className="empty-state__title">No matches</h2>
                 <p className="empty-state__description">
-                  Try a different search query.
+                  Try a different search or clear the filters.
                 </p>
               </div>
             )}

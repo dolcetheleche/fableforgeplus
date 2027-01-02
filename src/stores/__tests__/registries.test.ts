@@ -4,6 +4,8 @@ import {
     charactersAtom,
     searchQueryAtom,
     sortOrderAtom,
+    filtersAtom,
+    NO_FILTERS,
     filteredCharactersAtom
 } from '../registries';
 import type { Character } from '@/lib/schemas';
@@ -70,5 +72,22 @@ describe('Registries Store', () => {
         store.set(sortOrderAtom, 'date-desc');
         sorted = store.get(filteredCharactersAtom);
         expect(sorted.map(c => c.name)).toEqual(['Apple', 'Banana', 'Zebra']); // 5th, 3rd, 1st
+    });
+
+    it('filters by language and searches by code, ignoring accents', () => {
+        const store = createStore();
+        store.set(charactersAtom, [
+            { ...mockCharacters[0]!, id: 'a', name: 'Canción', language: 'Spanish', nfc_payload: '02190530012600' },
+            { ...mockCharacters[0]!, id: 'b', name: 'Dumbo', language: 'Italian', nfc_payload: '02190530000300' },
+        ]);
+
+        expect(store.get(filteredCharactersAtom).map(c => c.id)).toEqual(['b', 'a']);
+        store.set(searchQueryAtom, 'cancion');
+        expect(store.get(filteredCharactersAtom).map(c => c.id)).toEqual(['a']);
+        store.set(searchQueryAtom, 'k0003');
+        expect(store.get(filteredCharactersAtom).map(c => c.id)).toEqual(['b']);
+        store.set(searchQueryAtom, '');
+        store.set(filtersAtom, { ...NO_FILTERS, language: 'Spanish' });
+        expect(store.get(filteredCharactersAtom).map(c => c.id)).toEqual(['a']);
     });
 });

@@ -28,6 +28,7 @@ import { CharacterForm } from "@/components/CharacterForm";
 import type { Character, Collection } from "@/lib/schemas";
 import { CardSyncToggle } from "@/components/CardSyncToggle";
 import { s3Service } from "@/services/s3";
+import { REMOTE_SYNC_ENABLED } from "@/lib/features";
 import type { S3Config, SyncMetadata, CharacterSyncInput } from "@/stores/s3";
 
 export function EditorPage() {
@@ -64,6 +65,7 @@ export function EditorPage() {
 
   // Load S3 config for this collection
   const loadS3Config = useCallback(async () => {
+    if (!REMOTE_SYNC_ENABLED) return;
     if (!collectionId) return;
     try {
       const configs = await s3Service.getConfigs();

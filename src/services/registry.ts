@@ -5,6 +5,7 @@ import {
   type Character,
   type Collection,
 } from "@/lib/schemas";
+import { withCatalogueDetails } from "@/lib/characterInfo";
 import {
   addStoredRegistry,
   upsertCharactersForRegistry,
@@ -186,7 +187,7 @@ export const registryService = {
       charMap.set(char.id, char);
     }
     for (const char of localCharacters) {
-      charMap.set(char.id, char);
+      charMap.set(char.id, withCatalogueDetails(char, charMap.get(char.id)));
     }
 
     return {
