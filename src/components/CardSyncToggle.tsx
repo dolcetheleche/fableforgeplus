@@ -35,7 +35,9 @@ export function CardSyncToggle({ enabled, onChange }: CardSyncToggleProps) {
             Sync now
           </button>
         ) : (
-          <span className="card-sync-toggle__hint">Written when you insert the card</span>
+          <span className="card-sync-toggle__hint" title="Written when you insert the card">
+            No card
+          </span>
         ))}
     </div>
   );
